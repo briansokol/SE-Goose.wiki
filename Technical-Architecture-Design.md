@@ -69,25 +69,27 @@ bool BudgetExceeded()
 
 Steps may also yield at explicit chunk boundaries (e.g. every N containers processed) with `YieldReason.ChunkBoundary` even when the budget isn't stressed, so a single tick never monopolizes the schedule.
 
-### 2.4 Step list (v1 skeleton)
+### 2.4 Step list
 
-Order is significant — later steps depend on state produced by earlier ones. Exact grouping is a subsystem concern; the current skeleton:
+Order is significant — later steps depend on state produced by earlier ones. Exact grouping is a subsystem concern.
 
-| # | Step | Subsystem |
-|---|---|---|
-| 0 | Rescan blocks if due | Discovery |
-| 1 | Parse PB config if dirty | Config |
-| 2 | Categorize containers by tag | Discovery |
-| 3 | Scan inventories into item totals | Sorting |
-| 4 | Fulfill stock container quotas | Sorting |
-| 5 | Sort generic cargo by type | Sorting |
-| 6 | Balance same-role containers | Sorting |
-| 7 | Feed refineries | Production |
-| 8 | Update assembler queues | Production |
-| 9 | Fill reactors | Production |
-| 10 | Fill gas generators & bottles | Production |
-| 11 | Render displays | Display |
-| 12 | Persist learned state if dirty | State |
+| # | Step | Subsystem | v1? |
+|---|---|---|---|
+| 0 | Rescan blocks if due | Discovery | ✅ |
+| 1 | Parse PB config if dirty | Config | ✅ |
+| 2 | Categorize containers by tag | Blocks | ✅ |
+| 3 | Scan inventories into item totals | Blocks | ✅ |
+| 4 | Fulfill stock container quotas | Sorting | ✅ |
+| 5 | Sort generic cargo by type | Sorting | ✅ |
+| 6 | Balance same-role containers | Sorting | v2+ |
+| 7 | Feed refineries | Production | v2+ |
+| 8 | Update assembler queues | Production | v2+ |
+| 9 | Fill reactors | Production | v2+ |
+| 10 | Fill gas generators & bottles | Production | v2+ |
+| 11 | Render displays | Display | v2+ |
+| 12 | Persist learned state if dirty | State | v2+ |
+
+**v1 implements steps 0–5 only.** Steps 6–12 are designed-for but not yet wired into the dispatcher. The dispatcher's `StepFor(int i)` switch only maps 0–5 in v1; later versions will extend it.
 
 The step list lives in one place (the dispatcher's init) so its order and membership are visible at a glance.
 
@@ -126,6 +128,8 @@ Every access to a cached block validates `block != null && !block.Closed && bloc
 Parse failures do not abort the rescan — they log a warning for that specific block and the block is skipped.
 
 ### 3.4 Persistence
+
+**v1: no persistence.** `Save()` is empty; no learned data is written. The design below applies to v2+ when learning ships.
 
 `Save()` writes `Storage` once. The script also writes opportunistically when learned data changes (gated by a dirty flag so we don't serialize on every cycle). Format:
 
@@ -209,34 +213,64 @@ Mixed: **role via tags in block names, quantitative config via `[Goose]` MyIni i
 
 ### 6.1 Tags on block names
 
-- Role tags: `[Ore]`, `[Ingot]`, `[Component]`, `[Tool]`, `[Ammo]`, `[Bottle]`, `[Consumable]`, `[Seed]`, `[Misc]`
-- Special containers: `[Stock]` (per-container quota list in CustomData)
-- Display surfaces: `[GooseStatus]`, `[GooseLog]`, `[GooseAutocraft]`, `[GooseLevel]`, `[GooseInventory]`
-- Exclusion: `[NoGoose]` (hard exclude), `[NoSort]` (sorting only)
+**Two name-tag conventions** are used together:
 
-Tags are bracket-wrapped tokens anywhere in the name. Parsing is straightforward regex / `IndexOf('[')` scan.
+- **Category tags** are bare words (no brackets) anywhere in the block's `CustomName`. They classify what items the container accepts.
+- **Operator / special tags** are bracket-wrapped tokens anywhere in the name. They control script behavior on a block.
+
+Both are matched by case-sensitive substring scan against `CustomName`.
+
+**Category tags (v1, 11 categories — bare words):** `Ingots`, `Ores`, `Components`, `Prototech`, `Tools`, `Weapons`, `Ammo`, `Consumables`, `Ingredients`, `Meals`, `Misc`
+
+Examples that route ingots to a container: `Cargo Ingots`, `Ingots Bin`, `Forward Ingots Storage`.
+
+**Operator and special tags (bracketed):**
+- `[Stock]` — per-container quota list in CustomData (see §6.2).
+- `[P:NN]` — priority in the container name. Lower number = higher priority. `[P:01]` is highest, `[P:99]` lowest. No tag = default priority 100.
+- `[Ignore]` and `[Locked]` — script does not access the block. Functionally identical in v1; `[Locked]` is the spelling players tend to use for blocks they have manually locked.
+
+**Display surfaces (v2+):** `[GooseStatus]`, `[GooseLog]`, `[GooseAutocraft]`, `[GooseLevel]`, `[GooseInventory]`
+
+**Multi-category containers** (e.g. `Cargo Ingots Ores`) are added to every matching category bucket — equal treatment, first-match-wins iteration order at routing time.
+
+**Note:** Earlier drafts of this doc proposed a 9-tag set with `[Ore]`, `[Ingot]`, etc. (singular, bracketed) and `[NoGoose]` / `[NoSort]` as exclusion tags. The 11-category plural taxonomy from the functional design supersedes that, and category tags are bare words rather than bracketed (smoke-test feedback). `[Ignore]` / `[Locked]` operator tags from the functional design replace `[NoGoose]` / `[NoSort]`.
 
 ### 6.2 `[Goose]` section in CustomData
 
-- **PB CustomData** — master configuration (cadence overrides, budget fraction, feature master switches, rescan interval, display preferences).
-- **Stock container CustomData** — quota list:
+- **PB CustomData** — master configuration. v1 keys:
   ```
   [Goose]
-  priority = 3
-  SteelPlate = 100
-  Girder = 50 min
-  InteriorPlate = 200 limit
+  rescanIntervalTicks=600
+  budgetFraction=0.5
+  debugLogging=false
+  maxActionLogEntries=48
+  maxWarningEntries=32
+  Override.MyObjectBuilder_Component/SteelPlate=Misc
   ```
-- **Display surface CustomData** (multi-surface blocks only) — which surface index maps to which role:
+  `Override.<TypeId>/<SubtypeId>=<ItemCategory>` overrides the built-in classifier for a specific item.
+
+- **Stock container CustomData** — per-item quotas. Keys are item SubtypeId; values use a single-letter suffix (case-insensitive) to choose the mode:
+  ```
+  [Goose]
+  SteelPlate=100        ; Exact: target 100, push excess away
+  Girder=50M            ; Minimum: keep at least 50, ignore excess
+  InteriorPlate=200L    ; Limiter: don't add, cap at 200, push excess away
+  Construction=All      ; Fill to capacity
+  ```
+  Suffix `M`/`m` → Minimum, `L`/`l` → Limiter, no suffix → Exact, `All` literal → All. Container priority is set via `[P:NN]` in the **block name**, not in CustomData.
+
+- **Display surface CustomData** (v2+, when displays ship) — which surface index maps to which role:
   ```
   [Goose]
   surface.0 = Status
   surface.1 = Log
   ```
 
+**Note:** Earlier drafts placed container priority in CustomData (`priority = 3`). The functional design's `[P:NN]` in-name notation supersedes that and is what v1 implements.
+
 ### 6.3 Learned data in Storage
 
-See §3.4. Separate `[Goose.Learned]` section keeps user-facing config (CustomData) cleanly separated from machine-maintained state (`Storage`).
+See §3.4. Separate `[Goose.Learned]` section keeps user-facing config (CustomData) cleanly separated from machine-maintained state (`Storage`). **Not implemented in v1.**
 
 ---
 
@@ -273,13 +307,15 @@ Initial command surface (names tentative — subsystem specs will finalize):
 
 ## 9. Feature Coverage Summary
 
-Architecture choices above are sized to support the following features across subsystems. Each will be specified in its own subsystem document.
+Architecture choices above are sized to support the following features across subsystems. Each will be specified in its own subsystem document. **v1 implements the Sorting bullets marked with ✅; the rest are designed-for but deferred to later versions.**
 
 **Sorting**
-- Type-based routing into role-tagged containers
-- Stock containers with per-item quotas (exact / minimum / limiter / fill)
-- Balancing across same-role containers
-- Exclusion of locked / hidden / marked containers
+- ✅ Type-based routing into role-tagged containers (11 categories)
+- ✅ Stock containers with per-item quotas (exact / minimum / limiter / All)
+- ✅ Exclusion of `[Ignore]` / `[Locked]` blocks
+- ✅ Drain production-block OUTPUT inventories into category routes (refinery / assembler input is left untouched in v1)
+- v2+: Balancing across same-role containers
+- v2+: Cross-connector sorting via `[ALLOW]` tags
 
 **Production**
 - Refinery auto-feed (ore → refinery inventories)
@@ -328,3 +364,49 @@ Because SE programmable-block scripts cannot be unit-tested outside the game, ve
 - Tag and role taxonomy beyond the examples given
 
 These belong in the per-subsystem specs that follow.
+
+---
+
+## 12. v1 Implementation Notes
+
+Lessons captured during v1 implementation. These are real gotchas future contributors are likely to hit.
+
+### 12.1 Update cadence
+
+v1 runs on `Update10` only. The §2.1 note about a possible `Update1 + Update10` split remains a future option but is not used in v1.
+
+### 12.2 Production-block draining
+
+`GetSortableInventory(IMyTerminalBlock)` returns `OutputInventory` for `IMyProductionBlock` (refineries, assemblers) and `GetInventory(0)` otherwise. v1 only drains the OUTPUT side. Auto-feeding refinery / assembler INPUT is a v2 feature and not implemented; sorting will not push items into a refinery's input queue.
+
+### 12.3 Cross-connector sorting
+
+Not implemented in v1. The script ignores `[ALLOW]` tags and treats only the local construct (per `IsSameConstructAs(Me)`) as in-scope. The functional doc's "default-off cross-connector with `[ALLOW]` opt-in" rule is preserved as v2 design intent.
+
+### 12.4 Iterator-boundary exception swallowing
+
+`StepRoot` consumes its child step iterators with an explicit `while (step.MoveNext()) yield return step.Current;` pump rather than `foreach`. The explicit pump keeps the outer state machine flat so exceptions inside child iterators surface to `RunOneTick`'s `try/catch`. Replacing the pump with `foreach` re-introduces the exception-swallowing failure mode observed in MDK2 reference scripts. **Don't change it.**
+
+### 12.5 Stock-quota cold-start
+
+`TryReadStockQuota` only resolves a quota key if `_knownSubtypes` already contains that SubtypeId, and `_knownSubtypes` is populated by the inventory-scan step from items it actually sees in inventories. Consequence: in a brand-new world with no Uranium yet placed in any inventory, a stock quota of `Uranium=100M` will be deferred (logged once) until the first time Uranium appears anywhere. v1 deliberately avoids embedding a vanilla-item table.
+
+### 12.6 PB API gotchas
+
+These are real PB API quirks that bit the v1 implementer; future contributors should be aware.
+
+- **`MyFixedPoint` cast from `long` is ambiguous.** `MyFixedPoint` defines explicit operators from `int`, `float`, `double` but not from `long` directly, and the implicit `long → int / float / double` choice is ambiguous. Cast through `double` first: `(MyFixedPoint)(double)remaining`.
+- **`IMyInventory.TransferItemTo` 4-argument form is ambiguous.** The signature is `bool TransferItemTo(IMyInventory destination, int sourceItemIndex, int? destItemIndex = null, bool? stackIfPossible = null, MyFixedPoint? amount = null)`. Calling `TransferItemTo(dst, i, true, amount)` (4 args) maps `true` to `int? destItemIndex`, which fails to compile (`CS1503`). Use the 5-argument form `TransferItemTo(dst, i, null, true, amount)` — `null` for `destItemIndex` means auto-place.
+
+### 12.7 Warning eviction
+
+`LogWarningOnce(key, msg)` adds the message to the warnings list (deduplicated by message text, with FIFO eviction at the cap). At the start of every full step cycle, `ResetOneShotWarnings` clears both the per-cycle key set AND removes the corresponding messages from the warnings list. Consequence: a warning logged via `LogWarningOnce` only stays visible while its underlying condition still triggers — once the user resolves it (e.g. by tagging a container for the missing category), the warning disappears within one cycle.
+
+Persistent warnings (`LogError`, parse-failure messages via plain `LogWarning`) are not tracked in this set and remain visible across cycles. The two paths must use different message text (otherwise the persistent message gets evicted along with the transient one).
+
+### 12.8 v1-deferred runtime improvements
+
+Captured from v1 code review for v2 attention:
+
+- `MoveAllOfType` currently returns `bool`; `TryMove` therefore performs two `GetCurrentAmount` walks (before / after) per move to recover the actual delta. Changing `MoveAllOfType`'s signature to `long moved` would let `TryMove` become a thin wrapper that needs no extra walk.
+- Layer 1 of `PullItemFromSources` skips `Minimum`-mode source quotas — a `Minimum=100` source holding 200 will not donate the 100 surplus. This matches the spec ("Minimum means *don't drain below*, not *share excess*") but a one-line code comment is worth adding.
