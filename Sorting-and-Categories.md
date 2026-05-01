@@ -6,27 +6,34 @@ Goose sorts loose items by **category**. Each category has a tag; tag a containe
 
 | Tag | Holds |
 | --- | --- |
-| `[Ingots]` | Refined ingots (`MyObjectBuilder_Ingot`). |
-| `[Ores]` | Raw ores (`MyObjectBuilder_Ore`). |
-| `[Components]` | Construction components (steel plates, motors, etc.). |
-| `[Prototech]` | Prototech components and the prototech subtype family. |
-| `[Tools]` | Welders, grinders, drills, oxygen/gas bottles. |
-| `[Weapons]` | Hand weapons — pistols, rifles, launchers, fire-arms, goggles. |
-| `[Ammo]` | Ammo magazines. |
-| `[Consumables]` | Edible items that aren't ingredients or meals. |
-| `[Ingredients]` | Cooking ingredients (consumable subtype "Ingredient*"). |
-| `[Meals]` | Cooked meals (consumable subtype "Meal*"). |
-| `[Misc]` | Datapads and anything Goose doesn't recognize. |
+| `Ingots` | Refined ingots (`MyObjectBuilder_Ingot`). |
+| `Ores` | Raw ores (`MyObjectBuilder_Ore`). |
+| `Components` | Construction components (steel plates, motors, etc.). |
+| `Prototech` | Prototech components and the prototech subtype family. |
+| `Tools` | Welders, grinders, drills, oxygen/gas bottles. |
+| `Weapons` | Hand weapons — pistols, rifles, launchers, fire-arms, goggles. |
+| `Ammo` | Ammo magazines. |
+| `Consumables` | Edible items that aren't ingredients or meals. |
+| `Ingredients` | Cooking ingredients (consumable subtype "Ingredient*"). |
+| `Meals` | Cooked meals (consumable subtype "Meal*"). |
+| `Misc` | Datapads and anything Goose doesn't recognize. |
 
-A container may carry multiple category tags. The example below accepts both ingots and ores:
+Brackets around a category tag are **optional**. `Ingots Container`, `Ingots-Container`, and `Cargo Container [Ingots]` are all picked up as ingots routes. The bracketed form is recommended because it's explicit and is unambiguous if your block name happens to contain one of the category words for unrelated reasons (for example, a container literally named `Steel Ingots Storage`).
+
+Tag matching is a plain substring scan, so a container may carry multiple category tags however you like to format them:
 
 ```
 Cargo Container [Ingots] [Ores]
+Bulk Crate Ingots Ores
 ```
+
+Both lines above route the same way.
 
 ## Priority
 
 Add `[P:N]` to a container's name to set its priority. **Lower numbers win.** The default priority is `100`; ties are broken by the order in which Goose discovered the blocks.
+
+Unlike category tags, the priority tag must be in brackets — Goose looks for the literal `[P:` prefix.
 
 ```
 Hangar Crate [Components] [P:50]
@@ -34,6 +41,15 @@ Storage Stack [Components] [P:200]
 ```
 
 In this example, items prefer the hangar crate; the storage stack only fills once the hangar is full or unavailable.
+
+## Other tags
+
+These tags also need their brackets — Goose matches them with the brackets as part of the literal:
+
+- `[Stock]` — see [Stock Containers](Stock-Containers).
+- `[NoBalance]`, `[Balance=N]` — see [Consumer Balancing](Consumer-Balancing).
+- `[Ignore]`, `[Locked]` — see [Setup and Configuration](Setup-and-Configuration#opting-blocks-out).
+- `[<Type>/<Subtype>:<Value>]` — see [Name-Tag Quota Overrides](Name-Tag-Quota-Overrides).
 
 ## Default classification
 
