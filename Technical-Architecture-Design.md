@@ -343,6 +343,7 @@ Architecture choices above are sized to support the following features across su
 - ✅ Per-block opt-out via `[NoBalance]` name tag
 - ✅ Live-merge of balancer keys into PB CustomData (default 0, commented hints)
 - ✅ Detection by item-acceptance probing — modded reactors / generators / weapons work without a vanilla-interface whitelist
+- ✅ Auto-disable each balanced block's `UseConveyor` toggle so the in-game auto-pull doesn't fight the balancer
 - v2+: Modded fuel/control items beyond `Ingot/Uranium` and `Ore/Ice`
 - v2+: Round-robin distribution under scarcity (v1 fills in iteration order)
 
@@ -497,7 +498,21 @@ The probing approach intentionally avoids a vanilla-interface whitelist. Modded 
 
 When no category route exists for an excess push, log `balancer:no-route:<Category>` once and leave the excess. Each sub-pass yields on `BudgetExceeded()` per block and `ChunkBoundary` every five blocks.
 
-### 13.4 Sort interaction guard
+### 13.4 UseConveyor auto-disable
+
+Reactors, gas generators, irrigation systems, and weapons all expose a `UseConveyor` terminal property that lets the block auto-pull what it needs from the conveyor system on its own. Left enabled, this fights the balancer's pull/push logic — the block re-pulls immediately after the balancer pushes excess out, or insists on its own internal target while the balancer is trying to drain to a different target.
+
+`StepCategorizeConsumers` disables `UseConveyor` on every block the balancer will act on this cycle. The decision is gated by the pure-static predicate `WillBlockBeBalanced(kind, tagCount, classPercent)`:
+
+- `kind == None` → not balanced (covers `[NoBalance]` and non-consumer blocks)
+- `BalanceTagCount >= 0` → balanced (tagged blocks bypass the class enable check)
+- otherwise → balanced only when the class percent is non-zero
+
+`DisableUseConveyor` reads the property first and only writes when it's currently `true`, so subsequent cycles are no-ops on the same block. The call is wrapped in try/catch so modded blocks that don't expose `UseConveyor` are silently ignored.
+
+This is a one-way change for v1: there is no automatic restore when the balancer later stops acting on a block. Re-enabling auto-pull requires the user to toggle the block's terminal control manually.
+
+### 13.5 Sort interaction guard
 
 `StepSortGenericCargo` iterates every block as a potential source. Without a guard, it would classify a reactor's Uranium as `Ingots` and move it to the nearest `[Ingots]`-tagged container, defeating the balancer. The guard, immediately after the existing `[Stock]` skip:
 
@@ -509,14 +524,14 @@ if (srcEntry != null && srcEntry.ConsumerKind != ConsumerKind.None) continue;
 
 Blocks tagged `[NoBalance]` have their `ConsumerKind` forced to `None` by the categorize step, so they fall through and continue to participate in normal sort.
 
-### 13.5 `[NoBalance]` vs `[Ignore]`
+### 13.6 `[NoBalance]` vs `[Ignore]`
 
 A user-facing distinction worth surfacing in any future doc:
 
 - **`[NoBalance]`** excludes the block from the balancer only. The sorter still iterates it as a generic container. Use this when the consumer-detection probing mis-classifies a normal cargo container as a consumer and you want it to keep participating in normal sort.
 - **`[Ignore]`** (existing) makes `IsManaged` return false during rescan, so the block is invisible to the entire script — sorter, balancer, and stock-fulfill all skip it. Use this when you have hand-loaded a reactor with extra Uranium and don't want anything to touch it.
 
-### 13.6 Out of scope for v1
+### 13.7 Out of scope for v1
 
 Captured here so future contributors don't re-litigate:
 
@@ -526,7 +541,7 @@ Captured here so future contributors don't re-litigate:
 - **Refinery / assembler input feeding.** Wiki §9 already lists this as separate v2+ Production work.
 - **Cross-grid (connector) balancing.** Inherits the same-construct rule from `IsManaged`.
 
-### 13.7 Files
+### 13.8 Files
 
 | File | Role |
 |---|---|
@@ -539,7 +554,7 @@ Captured here so future contributors don't re-litigate:
 | `Goose.Tests/BlocksTests.cs` | Theory tests for `ParseBalanceTagCount`. |
 | `Goose.Tests/ConfigTests.cs` | Theories for `ClampPercent`. |
 
-### 13.8 Test gotcha — `MyItemType` ctor and the test runner
+### 13.9 Test gotcha — `MyItemType` ctor and the test runner
 
 The three balancer item types (`IngotUranium`, `OreIce`, `ComponentSteelPlate`) are exposed as **lazy-init properties** rather than `static readonly` fields. The `MyItemType` ctor performs a `MyDefinitionManager` registry lookup that throws `KeyNotFoundException` outside the SE runtime. With static-readonly fields, `Program`'s static ctor would run at first test access and the lookup would fail every test in the suite, not just the ones that touch the field. Lazy properties defer the lookup until first runtime use, so test cases that touch unrelated `Program.*` static helpers no longer trip it.
 
