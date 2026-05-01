@@ -230,6 +230,7 @@ Examples that route ingots to a container: `Cargo Ingots`, `Ingots Bin`, `Forwar
 - `[P:NN]` — priority in the container name. Lower number = higher priority. `[P:01]` is highest, `[P:99]` lowest. No tag = default priority 100.
 - `[Ignore]` and `[Locked]` — script does not access the block at all (rescan filter excludes it). Functionally identical in v1; `[Locked]` is the spelling players tend to use for blocks they have manually locked.
 - `[NoBalance]` — opts the block out of the balancer (§13) only. The sorter still iterates it as a normal generic container. Use `[Ignore]` if you want the script to leave the block alone entirely.
+- `[Balance=N]` (consumer blocks only) — per-block override of the class percent with a unit count, e.g. `Big Reactor [Balance=200]` fills exactly 200 Uranium ingots regardless of `reactorUraniumFillPercent`. Works on reactors, gas / irrigation blocks (Ice units), and weapons (total magazine count). Tagged blocks bypass the class enable check, so a `[Balance=N]`-tagged block runs even when its class percent is 0.
 - `[Type/Subtype:Value]` (stock containers only) — inline per-item quota override, e.g. `[Ingot/Iron:100M]`. Mirrors CustomData quota grammar; takes precedence over CustomData on conflict. See §6.2.
 
 **Display surfaces (v2+):** `[GooseStatus]`, `[GooseLog]`, `[GooseAutocraft]`, `[GooseLevel]`, `[GooseInventory]`
@@ -249,13 +250,15 @@ Examples that route ingots to a container: `Cargo Ingots`, `Ingots Bin`, `Forwar
   maxActionLogEntries=48
   maxWarningEntries=32
   Override.MyObjectBuilder_Component/SteelPlate=Misc
-  reactorUraniumPerBlock=0
-  gasIcePerBlock=0
-  weaponAmmoFillPercent=0
+  reactorUraniumFillPercent=0    ; 0-100, percent of each reactor's inventory volume
+  gasIceFillPercent=0             ; 0-100, percent of each gas/irrigation block's inventory volume
+  weaponAmmoFillPercent=0         ; 0-100, percent of each weapon's inventory volume
   ```
   `Override.<TypeId>/<SubtypeId>=<ItemCategory>` overrides the built-in classifier for a specific item.
 
-  The three `*PerBlock` / `*FillPercent` keys configure the Container Balancing subsystem (§13). All default to `0` (balancer disabled for that class) so an existing grid behaves identically until at least one key is set non-zero. Out-of-range values are clamped with a one-shot warning (`balancer:bad-percent`, `balancer:bad-count:*`).
+  The three `*FillPercent` keys configure the Container Balancing subsystem (§13). All default to `0` (balancer disabled for that class) so an existing grid behaves identically until at least one key is set non-zero. Out-of-range values are clamped to 0–100 with a one-shot warning (`balancer:bad-percent:<key>`).
+
+  **Live-merge:** the script appends any of the three balancer keys that are missing from `[Goose]` with a default of `0` and a commented hint, on the first parse after they are absent. Existing keys and user comments are preserved untouched.
 
 - **Stock container CustomData** — per-item quotas. Keys are item SubtypeId; values use a single-letter suffix (case-insensitive) to choose the mode:
   ```
@@ -333,15 +336,15 @@ Architecture choices above are sized to support the following features across su
 - Bottle refill (H₂ / O₂) via generators or tanks
 
 **Container Balancing** (v1, see §13)
-- ✅ Reactor Uranium fill (count target per reactor)
-- ✅ O2/H2 generator + irrigation Ice fill (count target per block)
-- ✅ Weapon ammo fill (percent-of-volume target per weapon, any accepted ammo magazine)
+- ✅ Reactor Uranium fill (percent-of-volume target per reactor; per-block `[Balance=N]` unit-count override)
+- ✅ O2/H2 generator + irrigation Ice fill (percent-of-volume per block; per-block `[Balance=N]` override)
+- ✅ Weapon ammo fill (percent-of-volume per weapon across any accepted ammo magazine; per-block `[Balance=N]` override = total magazine count)
 - ✅ Excess drain back to category containers
 - ✅ Per-block opt-out via `[NoBalance]` name tag
+- ✅ Live-merge of balancer keys into PB CustomData (default 0, commented hints)
 - ✅ Detection by item-acceptance probing — modded reactors / generators / weapons work without a vanilla-interface whitelist
 - v2+: Modded fuel/control items beyond `Ingot/Uranium` and `Ore/Ice`
-- v2+: Per-block target overrides
-- v2+: Round-robin distribution under scarcity (v1 fills in priority order)
+- v2+: Round-robin distribution under scarcity (v1 fills in iteration order)
 
 **Display**
 - Status dashboard (inventory totals, warnings, spinner)
@@ -438,15 +441,27 @@ The balancer keeps fuel and ammo levels at a configurable target on three classe
 
 ### 13.1 Configured items and class targets
 
-The fuel item types are hardcoded for v1 and configured per-block-class via PB CustomData scalar keys:
+The fuel item types are hardcoded for v1. All three classes now use a percent-of-volume target:
 
 | Class | Item type | PB key | Target semantics | Default |
 |---|---|---|---|---|
-| Reactor | `Ingot/Uranium` | `reactorUraniumPerBlock` | Count target — fill each reactor up to this many ingots | `0` |
-| Gas | `Ore/Ice` | `gasIcePerBlock` | Count target — fill each gas / irrigation block up to this many ore | `0` |
+| Reactor | `Ingot/Uranium` | `reactorUraniumFillPercent` | Volume-percent target (0–100) — fill each reactor's inventory to this fraction of its volume capacity with Uranium | `0` |
+| Gas | `Ore/Ice` | `gasIceFillPercent` | Volume-percent target (0–100) — fill each gas / irrigation block to this fraction of its volume capacity with Ice | `0` |
 | Weapon | any accepted `AmmoMagazine/*` subtype | `weaponAmmoFillPercent` | Volume-percent target (0–100) — fill each weapon to this fraction of its inventory volume | `0` |
 
-A `0` value disables that class entirely, so the feature is opt-in and adding the balancer to an existing grid is a no-op until the user sets at least one non-zero target. Out-of-range values are clamped on parse with a one-shot warning (`balancer:bad-percent` for 0–100 violations, `balancer:bad-count:<key>` for negatives).
+A `0` value disables that class entirely, so the feature is opt-in and adding the balancer to an existing grid is a no-op until the user sets at least one non-zero target. Out-of-range values are clamped to 0–100 on parse with a one-shot warning (`balancer:bad-percent:<key>`).
+
+**Live-merge.** If any of the three keys is missing under `[Goose]` when the script parses PB CustomData, `EnsureBalancerKeysPopulated` injects it with default `0` and a one-line `MyIni` comment hint, then writes the result back to `Me.CustomData` and updates `_lastSeenCustomData` so the next cycle does not re-parse. User-set values and existing comments are preserved untouched.
+
+**Per-block override via `[Balance=N]`.** Tagging a consumer block's `CustomName` with `[Balance=N]` (where `N` is a non-negative integer) overrides the class percent with a unit count for that single block:
+
+```
+"Big Reactor [Balance=200]"          -> fill exactly 200 Uranium ingots
+"Cargo O2 Generator [Balance=300]"   -> fill exactly 300 Ice
+"Forward Turret [Balance=50]"        -> fill exactly 50 magazines (any accepted ammo)
+```
+
+Tagged blocks bypass the class enable check, so a `[Balance=N]` reactor is balanced even when `reactorUraniumFillPercent=0`. The tag is parsed by `ParseBalanceTagCount` (alongside `ParsePriorityFromName`) and cached on `ContainerEntry.BalanceTagCount` during the categorize step, with `-1` as the absence sentinel.
 
 ### 13.2 Detection by item-acceptance probing
 
@@ -469,15 +484,18 @@ The probing approach intentionally avoids a vanilla-interface whitelist. Modded 
 
 `StepBalanceConsumers` runs three sub-passes per cycle: reactors first, then gas, then weapons. Class order is intentional — under scarcity, critical-power demand wins. Inside each class, blocks are processed in `_entryByBlock` iteration order; fill-in-order under scarcity is the documented v1 behaviour.
 
-For **count classes** (reactor, gas), each block compares `GetCurrentAmount` against the configured target:
-- **Underfilled** — walk every entry on the grid as a potential source and `TryMove` until the target is met or sources are exhausted. Cross-consumer transfers are intentional, so a hand-loaded reactor's excess naturally feeds the next reactor.
-- **Overfilled** — push the excess back to containers tagged for the item's category (`Ingots` / `Ores`). When no route exists, log `balancer:no-route:<Category>` once and leave the excess.
+`BalanceConsumersOfKind` dispatches per block based on whether the block carries a `[Balance=N]` tag:
 
-For **weapons** (volume-percent target), each weapon compares `inv.CurrentVolume` against `MaxVolume * percent / 100`:
-- **Underfilled** — iterate the cached `AcceptedAmmo` list; for each ammo type, pull one magazine at a time from any source and re-check `CurrentVolume` after each transfer. This is naturally correct for any magazine size (vanilla or modded) without needing per-magazine volume math.
-- **Overfilled** — push one magazine at a time out to containers tagged `Ammo`, oldest stack first, re-checking volume after each move. When no `Ammo` route exists, log `balancer:no-route:Ammo` once.
+| Tag state | Class enabled (percent > 0) | Class disabled (percent = 0) |
+|---|---|---|
+| **Tagged** (`BalanceTagCount >= 0`) | Count-based fill to N units | Count-based fill to N units |
+| **Untagged** | Percent-of-volume fill to class percent | Skip |
 
-Each sub-pass yields on `BudgetExceeded()` per block and `ChunkBoundary` every five blocks.
+**Count-based path (tagged blocks).** For reactor and gas, compare `GetCurrentAmount(item)` against `N`; pull from any other entry until the count matches, or push excess to the relevant category container. For weapons, sum the magazine count across `entry.AcceptedAmmo`, pull/push to match `N` total magazines (push iterates in-inventory items oldest-stack-first, scaled to bulk transfers). Cross-consumer transfers are intentional — a `[Balance=200]` reactor and a `[Balance=100]` reactor naturally redistribute Uranium when one is over-target and the other is under.
+
+**Percent-of-volume path (untagged blocks, all three classes).** Compute `targetVolume = ComputeFillTargetVolume(inv.MaxVolume, classPercent)`. While `inv.CurrentVolume < targetVolume`, pull one unit (or one magazine for weapons) at a time from any other entry and re-check `CurrentVolume` after each transfer. While `inv.CurrentVolume > targetVolume`, push one unit / magazine at a time to category-tagged routes. The one-unit-at-a-time loop is naturally correct for any unit volume (vanilla or modded) without needing per-item-volume math.
+
+When no category route exists for an excess push, log `balancer:no-route:<Category>` once and leave the excess. Each sub-pass yields on `BudgetExceeded()` per block and `ChunkBoundary` every five blocks.
 
 ### 13.4 Sort interaction guard
 
@@ -502,10 +520,9 @@ A user-facing distinction worth surfacing in any future doc:
 
 Captured here so future contributors don't re-litigate:
 
-- **Per-block target overrides** (e.g. `[BalanceTarget=100]` on a turret). PB is the single source of truth for "how much" in v1; user opted for the smallest config surface.
 - **Modded fuel / control items** beyond `Ingot/Uranium` and `Ore/Ice`. A modded thorium reactor is detected as a `Reactor` consumer (its inventory accepts Uranium and rejects SteelPlate), but only its Uranium slot is balanced; thorium passes through untouched.
-- **Per-item fine-grained config** (e.g. `Ingot/Uranium=100` line under `[Goose]`). Considered and rejected during brainstorming in favour of the three class-scalar keys.
-- **Round-robin distribution under scarcity.** v1 fills in iteration order — three reactors at target 100 with 250 Uranium total ends 100/100/50, not 84/83/83.
+- **Per-item fine-grained class config** (e.g. `Ingot/Uranium=100` line under `[Goose]` to scope a class to a specific item subtype). Per-block overrides via `[Balance=N]` are supported (iter 2), but per-item-type class config is rejected — the three class-scalar percent keys plus the per-block tag are the full configuration surface.
+- **Round-robin distribution under scarcity.** v1 fills in iteration order — three untagged reactors at 80% fill on a grid with 250 Uranium total ends with the first two reactors fully fueled and the third partial, not all three at the same fraction.
 - **Refinery / assembler input feeding.** Wiki §9 already lists this as separate v2+ Production work.
 - **Cross-grid (connector) balancing.** Inherits the same-construct rule from `IsManaged`.
 
@@ -513,13 +530,14 @@ Captured here so future contributors don't re-litigate:
 
 | File | Role |
 |---|---|
-| `Goose/Program.Balancer.cs` | New partial; owns `ConsumerKind`, the three lazy item-type properties, ammo-candidate cache, `StepCategorizeConsumers`, `StepBalanceConsumers`, helpers. |
-| `Goose/Program.Blocks.cs` | `ContainerEntry` extended with `ConsumerKind` and `AcceptedAmmo` fields. |
-| `Goose/Program.Config.cs` | `GooseConfig` extended with the three balancer keys; `StepParseConfigIfDirty` parses + clamps; two new pure helpers (`ClampNonNegativeCount`, `ClampPercent`). |
+| `Goose/Program.Balancer.cs` | New partial; owns `ConsumerKind`, the three lazy item-type properties, ammo-candidate cache, `StepCategorizeConsumers`, `StepBalanceConsumers` (per-block dispatch on tag-or-not), helpers including `ComputeFillTargetVolume` and `IsConsumerKindFromProbes`. |
+| `Goose/Program.Blocks.cs` | `ContainerEntry` extended with `ConsumerKind`, `AcceptedAmmo`, and `BalanceTagCount` fields; `ParseBalanceTagCount` helper next to `ParsePriorityFromName`. |
+| `Goose/Program.Config.cs` | `GooseConfig` extended with `ReactorUraniumFillPercent`, `GasIceFillPercent`, `WeaponAmmoFillPercent`; `StepParseConfigIfDirty` parses + clamps + calls `EnsureBalancerKeysPopulated` to live-merge the three keys with hint comments; `ClampPercent` helper. |
 | `Goose/Program.Dispatcher.cs` | Step list grew from 6 to 8; `StepFor` rewritten with explicit cases and a defensive `NoOpStep` fallback. |
 | `Goose/Program.Sorting.cs` | One-line guard in `StepSortGenericCargo`. |
-| `Goose.Tests/BalancerTests.cs` | New theory tests for `ComputeWeaponTargetVolume` and `IsConsumerKindFromProbes`. |
-| `Goose.Tests/ConfigTests.cs` | Extended with theories for `ClampNonNegativeCount` and `ClampPercent`. |
+| `Goose.Tests/BalancerTests.cs` | Theory tests for `ComputeFillTargetVolume` and `IsConsumerKindFromProbes`. |
+| `Goose.Tests/BlocksTests.cs` | Theory tests for `ParseBalanceTagCount`. |
+| `Goose.Tests/ConfigTests.cs` | Theories for `ClampPercent`. |
 
 ### 13.8 Test gotcha — `MyItemType` ctor and the test runner
 

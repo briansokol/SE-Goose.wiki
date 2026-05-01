@@ -41,15 +41,17 @@ This document details out a wishlist of features for a Space Engineers Inventory
 ## Optional Functionaling
 - **Autofilling Bottles not at 100% before sorting to `[Tools]` or `[Bottles]`**
 - **Implemented in v1 (opt-in via PB CustomData)** — see [Container Balancing](Technical-Architecture-Design#13-container-balancing) on the Architecture page for the full spec.
+    - All three classes use a percent-of-inventory-volume target in PB CustomData; the script live-merges the keys (default `0`) into `[Goose]` on first parse so they appear with commented hints automatically.
     - Reactor Handling
-        - `reactorUraniumPerBlock=N` in PB CustomData fills each reactor on the grid up to N Uranium ingots. `0` (default) disables.
+        - `reactorUraniumFillPercent=P` (0–100) fills each reactor's inventory to P% of its volume capacity with Uranium. `0` (default) disables.
         - Detection is by item-acceptance probing — modded reactors that accept `Ingot/Uranium` are picked up automatically.
     - Weapon Handling
         - `weaponAmmoFillPercent=P` (0–100) fills each weapon's inventory to P% of its volume capacity using any ammo magazine the weapon accepts. `0` (default) disables.
         - All accepted ammo magazine types per weapon are detected and cached automatically; modded turrets work without a vanilla-interface whitelist.
     - O2/H2 Generator and Irrigation System Handling
-        - `gasIcePerBlock=N` fills each gas generator and irrigation system up to N Ice. `0` (default) disables.
+        - `gasIceFillPercent=P` (0–100) fills each gas generator and irrigation system to P% of its volume capacity with Ice. `0` (default) disables.
         - Both vanilla gas generators and modded irrigation systems are detected by item-acceptance probing.
+    - Per-block unit-count override via `[Balance=N]` name tag (e.g. `Big Reactor [Balance=200]`) — replaces the class percent with an exact unit count for that block. Works on all three classes and is honored even when the class percent is `0`.
     - Per-block opt-out via the `[NoBalance]` name tag (excludes the balancer only — sorter still touches the block). Use the existing `[Ignore]` tag for total exclusion.
 - **OFF by default (v2+)**
     - Refinery Handling
