@@ -344,8 +344,8 @@ Architecture choices above are sized to support the following features across su
 - ✅ Live-merge of balancer keys into PB CustomData (default 0, commented hints)
 - ✅ Detection by item-acceptance probing — modded reactors / generators / weapons work without a vanilla-interface whitelist
 - ✅ Auto-disable each balanced block's `UseConveyor` toggle so the in-game auto-pull doesn't fight the balancer
+- ✅ Proportional fill under scarcity — when supply is short, every untagged block of a kind fills to the same fraction of its own volume; tagged blocks reserve their full count first
 - v2+: Modded fuel/control items beyond `Ingot/Uranium` and `Ore/Ice`
-- v2+: Round-robin distribution under scarcity (v1 fills in iteration order)
 
 **Display**
 - Status dashboard (inventory totals, warnings, spinner)
@@ -494,11 +494,29 @@ The probing approach intentionally avoids a vanilla-interface whitelist. Modded 
 
 **Count-based path (tagged blocks).** For reactor and gas, compare `GetCurrentAmount(item)` against `N`; pull from any other entry until the count matches, or push excess to the relevant category container. For weapons, sum the magazine count across `entry.AcceptedAmmo`, pull/push to match `N` total magazines (push iterates in-inventory items oldest-stack-first, scaled to bulk transfers). Cross-consumer transfers are intentional — a `[Balance=200]` reactor and a `[Balance=100]` reactor naturally redistribute Uranium when one is over-target and the other is under.
 
-**Percent-of-volume path (untagged blocks, all three classes).** Compute `targetVolume = ComputeFillTargetVolume(inv.MaxVolume, classPercent)`. While `inv.CurrentVolume < targetVolume`, pull one unit (or one magazine for weapons) at a time from any other entry and re-check `CurrentVolume` after each transfer. While `inv.CurrentVolume > targetVolume`, push one unit / magazine at a time to category-tagged routes. The one-unit-at-a-time loop is naturally correct for any unit volume (vanilla or modded) without needing per-item-volume math.
+**Percent-of-volume path (untagged blocks, all three classes).** Compute `targetVolume = ComputeFillTargetVolume(inv.MaxVolume, classPercent) * factor`, where `factor` is the proportional-fill factor from §13.4. Then bulk-pull from any source until `inv.CurrentVolume >= targetVolume`, or bulk-push back to category-tagged routes when over target. Both directions use a probe-then-bulk pattern (measure per-unit volume on the first transfer, cache it, then compute the remaining headroom in units and pass that as the `TryMove` `maxAmount`) so a small-unit fill (e.g. Ice at ~0.00037 m^3/unit) doesn't loop tens of thousands of times against the 50K instruction budget.
 
-When no category route exists for an excess push, log `balancer:no-route:<Category>` once and leave the excess. Each sub-pass yields on `BudgetExceeded()` per block and `ChunkBoundary` every five blocks.
+When no category route exists for an excess push, log `balancer:no-route:<Category>` once and leave the excess. Each sub-pass yields on `BudgetExceeded()` per block and `ChunkBoundary` every five blocks; the inner bulk helpers also call `BudgetExceeded()` and bail early as a defensive net.
 
-### 13.4 UseConveyor auto-disable
+### 13.4 Proportional fill under scarcity
+
+When total supply of an item is less than the sum of natural targets across blocks of a kind, the balancer fills every untagged block to the same fraction of its own volume (rather than filling some blocks fully and starving the rest in iteration order). A grid with 1000 L of Uranium and three reactors with combined 2500 L of 80%-of-volume demand gets `factor = 1000 / 2500 = 0.4`, so each reactor fills to 32% of its own volume — bigger reactors still get proportionally more units, but every reactor gets something.
+
+The factor is computed once per kind per cycle in `ComputeFactorForKind`, with the pure-static math exposed as `ComputeProportionalFactor(supplyVolume, taggedReservedVolume, untaggedDemandVolume)`:
+
+```
+factor = clamp((supplyVolume - taggedReservedVolume) / untaggedDemandVolume, 0, 1)
+```
+
+Tagged blocks (`[Balance=N]`) are *reserved their full count* from the supply pool before the factor is computed, so the scaling only applies to untagged blocks. A tagged block whose reservation alone exceeds total supply still gets best-effort first-come fill from the supply, but the factor for untagged blocks in that case is 0 and they get nothing — explicit per-block intent always wins over class-wide fairness.
+
+For weapons, indivisible-magazine units make the proportional math naturally produce "5 weapons get 1 magazine, 5 get 0" when supply is half of demand — the volume-fill loop overshoots a fractional target by one whole magazine, exhausting the supply.
+
+**Cache lifecycle.** `_balanceVolumeCache` is persistent across cycles, not cleared at the start of each balance pass. The factor needs per-unit volume *before* any transfer in the cycle, and the cache is only populated when a transfer actually happens. The first cycle ever (cold cache) falls back to `factor = 1.0` (no scaling) and behaves like the pre-iter-4 first-come fill; subsequent cycles compute the factor accurately. This is a one-time bootstrapping difference, not a steady-state issue.
+
+For weapons, supply is summed by walking every managed inventory and totaling magazine `amount * volPerUnit` for any `AmmoMagazine/*` whose volPerUnit is in the cache. Magazines whose volPerUnit hasn't been measured yet are skipped (they conservatively understate supply, biasing the factor downward, which is safe). Tagged-reservation for weapons converts tag count to volume via the average cached AmmoMagazine volPerUnit — an approximation that's close enough for the typical case where most weapons accept the same magazine type.
+
+### 13.5 UseConveyor auto-disable
 
 Reactors, gas generators, irrigation systems, and weapons all expose a `UseConveyor` terminal property that lets the block auto-pull what it needs from the conveyor system on its own. Left enabled, this fights the balancer's pull/push logic — the block re-pulls immediately after the balancer pushes excess out, or insists on its own internal target while the balancer is trying to drain to a different target.
 
@@ -512,7 +530,7 @@ Reactors, gas generators, irrigation systems, and weapons all expose a `UseConve
 
 This is a one-way change for v1: there is no automatic restore when the balancer later stops acting on a block. Re-enabling auto-pull requires the user to toggle the block's terminal control manually.
 
-### 13.5 Sort interaction guard
+### 13.6 Sort interaction guard
 
 `StepSortGenericCargo` iterates every block as a potential source. Without a guard, it would classify a reactor's Uranium as `Ingots` and move it to the nearest `[Ingots]`-tagged container, defeating the balancer. The guard, immediately after the existing `[Stock]` skip:
 
@@ -524,14 +542,14 @@ if (srcEntry != null && srcEntry.ConsumerKind != ConsumerKind.None) continue;
 
 Blocks tagged `[NoBalance]` have their `ConsumerKind` forced to `None` by the categorize step, so they fall through and continue to participate in normal sort.
 
-### 13.6 `[NoBalance]` vs `[Ignore]`
+### 13.7 `[NoBalance]` vs `[Ignore]`
 
 A user-facing distinction worth surfacing in any future doc:
 
 - **`[NoBalance]`** excludes the block from the balancer only. The sorter still iterates it as a generic container. Use this when the consumer-detection probing mis-classifies a normal cargo container as a consumer and you want it to keep participating in normal sort.
 - **`[Ignore]`** (existing) makes `IsManaged` return false during rescan, so the block is invisible to the entire script — sorter, balancer, and stock-fulfill all skip it. Use this when you have hand-loaded a reactor with extra Uranium and don't want anything to touch it.
 
-### 13.7 Out of scope for v1
+### 13.8 Out of scope for v1
 
 Captured here so future contributors don't re-litigate:
 
@@ -541,7 +559,7 @@ Captured here so future contributors don't re-litigate:
 - **Refinery / assembler input feeding.** Wiki §9 already lists this as separate v2+ Production work.
 - **Cross-grid (connector) balancing.** Inherits the same-construct rule from `IsManaged`.
 
-### 13.8 Files
+### 13.9 Files
 
 | File | Role |
 |---|---|
@@ -554,7 +572,7 @@ Captured here so future contributors don't re-litigate:
 | `Goose.Tests/BlocksTests.cs` | Theory tests for `ParseBalanceTagCount`. |
 | `Goose.Tests/ConfigTests.cs` | Theories for `ClampPercent`. |
 
-### 13.9 Test gotcha — `MyItemType` ctor and the test runner
+### 13.10 Test gotcha — `MyItemType` ctor and the test runner
 
 The three balancer item types (`IngotUranium`, `OreIce`, `ComponentSteelPlate`) are exposed as **lazy-init properties** rather than `static readonly` fields. The `MyItemType` ctor performs a `MyDefinitionManager` registry lookup that throws `KeyNotFoundException` outside the SE runtime. With static-readonly fields, `Program`'s static ctor would run at first test access and the lookup would fail every test in the suite, not just the ones that touch the field. Lazy properties defer the lookup until first runtime use, so test cases that touch unrelated `Program.*` static helpers no longer trip it.
 
