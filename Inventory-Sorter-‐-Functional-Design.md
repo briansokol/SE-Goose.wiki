@@ -40,14 +40,18 @@ This document details out a wishlist of features for a Space Engineers Inventory
         - O2/H2 Gens, Reactors, Refineries, Irrigation, Weapons (static and turrets) all have the highest priority.  Essentially `[P:00]`
 ## Optional Functionaling
 - **Autofilling Bottles not at 100% before sorting to `[Tools]` or `[Bottles]`**
-- **ON by default**
-    - Rector Handling
-        - Automatically balance Uranium between all reacters on the grid.  Ammount can be modified in script
+- **Implemented in v1 (opt-in via PB CustomData)** — see [Container Balancing](Technical-Architecture-Design#13-container-balancing) on the Architecture page for the full spec.
+    - Reactor Handling
+        - `reactorUraniumPerBlock=N` in PB CustomData fills each reactor on the grid up to N Uranium ingots. `0` (default) disables.
+        - Detection is by item-acceptance probing — modded reactors that accept `Ingot/Uranium` are picked up automatically.
     - Weapon Handling
-        - Automatically loads X number of rounds to each weapong type.  Ammounts can be modified in script
+        - `weaponAmmoFillPercent=P` (0–100) fills each weapon's inventory to P% of its volume capacity using any ammo magazine the weapon accepts. `0` (default) disables.
+        - All accepted ammo magazine types per weapon are detected and cached automatically; modded turrets work without a vanilla-interface whitelist.
     - O2/H2 Generator and Irrigation System Handling
-        - Balance Ice accross all blocks on the grid.  Ammounts can be modified in script
-- **OFF by default**
+        - `gasIcePerBlock=N` fills each gas generator and irrigation system up to N Ice. `0` (default) disables.
+        - Both vanilla gas generators and modded irrigation systems are detected by item-acceptance probing.
+    - Per-block opt-out via the `[NoBalance]` name tag (excludes the balancer only — sorter still touches the block). Use the existing `[Ignore]` tag for total exclusion.
+- **OFF by default (v2+)**
     - Refinery Handling
     - Assembler Autocrafting
     - Food Processor Autocrafting

@@ -78,18 +78,19 @@ Order is significant — later steps depend on state produced by earlier ones. E
 | 0 | Rescan blocks if due | Discovery | ✅ |
 | 1 | Parse PB config if dirty | Config | ✅ |
 | 2 | Categorize containers by tag | Blocks | ✅ |
-| 3 | Scan inventories into item totals | Blocks | ✅ |
-| 4 | Fulfill stock container quotas | Sorting | ✅ |
-| 5 | Sort generic cargo by type | Sorting | ✅ |
-| 6 | Balance same-role containers | Sorting | v2+ |
-| 7 | Feed refineries | Production | v2+ |
-| 8 | Update assembler queues | Production | v2+ |
-| 9 | Fill reactors | Production | v2+ |
-| 10 | Fill gas generators & bottles | Production | v2+ |
-| 11 | Render displays | Display | v2+ |
-| 12 | Persist learned state if dirty | State | v2+ |
+| 3 | Probe consumer kind (reactors / gas / weapons) | Balancer | ✅ |
+| 4 | Scan inventories into item totals | Blocks | ✅ |
+| 5 | Fulfill stock container quotas | Sorting | ✅ |
+| 6 | Sort generic cargo by type | Sorting | ✅ |
+| 7 | Balance consumer blocks (Uranium fill, Ice fill, ammo fill) | Balancer | ✅ |
+| 8 | Balance same-role generic containers | Sorting | v2+ |
+| 9 | Feed refineries | Production | v2+ |
+| 10 | Update assembler queues | Production | v2+ |
+| 11 | Bottle refill (H₂ / O₂ via generators) | Production | v2+ |
+| 12 | Render displays | Display | v2+ |
+| 13 | Persist learned state if dirty | State | v2+ |
 
-**v1 implements steps 0–5 only.** Steps 6–12 are designed-for but not yet wired into the dispatcher. The dispatcher's `StepFor(int i)` switch only maps 0–5 in v1; later versions will extend it.
+**v1 implements steps 0–7.** Steps 8–13 are designed-for but not yet wired into the dispatcher. The dispatcher's `StepFor(int i)` switch maps 0–7 explicitly in v1 with a defensive no-op enumerator for any higher index; later versions will extend it. See §13 for the Container Balancing subsystem (steps 3 and 7).
 
 The step list lives in one place (the dispatcher's init) so its order and membership are visible at a glance.
 
@@ -227,7 +228,8 @@ Examples that route ingots to a container: `Cargo Ingots`, `Ingots Bin`, `Forwar
 **Operator and special tags (bracketed):**
 - `[Stock]` — per-container quota list in CustomData (see §6.2).
 - `[P:NN]` — priority in the container name. Lower number = higher priority. `[P:01]` is highest, `[P:99]` lowest. No tag = default priority 100.
-- `[Ignore]` and `[Locked]` — script does not access the block. Functionally identical in v1; `[Locked]` is the spelling players tend to use for blocks they have manually locked.
+- `[Ignore]` and `[Locked]` — script does not access the block at all (rescan filter excludes it). Functionally identical in v1; `[Locked]` is the spelling players tend to use for blocks they have manually locked.
+- `[NoBalance]` — opts the block out of the balancer (§13) only. The sorter still iterates it as a normal generic container. Use `[Ignore]` if you want the script to leave the block alone entirely.
 - `[Type/Subtype:Value]` (stock containers only) — inline per-item quota override, e.g. `[Ingot/Iron:100M]`. Mirrors CustomData quota grammar; takes precedence over CustomData on conflict. See §6.2.
 
 **Display surfaces (v2+):** `[GooseStatus]`, `[GooseLog]`, `[GooseAutocraft]`, `[GooseLevel]`, `[GooseInventory]`
@@ -247,8 +249,13 @@ Examples that route ingots to a container: `Cargo Ingots`, `Ingots Bin`, `Forwar
   maxActionLogEntries=48
   maxWarningEntries=32
   Override.MyObjectBuilder_Component/SteelPlate=Misc
+  reactorUraniumPerBlock=0
+  gasIcePerBlock=0
+  weaponAmmoFillPercent=0
   ```
   `Override.<TypeId>/<SubtypeId>=<ItemCategory>` overrides the built-in classifier for a specific item.
+
+  The three `*PerBlock` / `*FillPercent` keys configure the Container Balancing subsystem (§13). All default to `0` (balancer disabled for that class) so an existing grid behaves identically until at least one key is set non-zero. Out-of-range values are clamped with a one-shot warning (`balancer:bad-percent`, `balancer:bad-count:*`).
 
 - **Stock container CustomData** — per-item quotas. Keys are item SubtypeId; values use a single-letter suffix (case-insensitive) to choose the mode:
   ```
@@ -323,9 +330,18 @@ Architecture choices above are sized to support the following features across su
 **Production**
 - Refinery auto-feed (ore → refinery inventories)
 - Assembler queue maintenance from autocraft quotas (assemble, disassemble, priority, hidden)
-- Reactor uranium fill with per-grid-size defaults
-- Gas generator ice fill with bottle-refill headroom
 - Bottle refill (H₂ / O₂) via generators or tanks
+
+**Container Balancing** (v1, see §13)
+- ✅ Reactor Uranium fill (count target per reactor)
+- ✅ O2/H2 generator + irrigation Ice fill (count target per block)
+- ✅ Weapon ammo fill (percent-of-volume target per weapon, any accepted ammo magazine)
+- ✅ Excess drain back to category containers
+- ✅ Per-block opt-out via `[NoBalance]` name tag
+- ✅ Detection by item-acceptance probing — modded reactors / generators / weapons work without a vanilla-interface whitelist
+- v2+: Modded fuel/control items beyond `Ingot/Uranium` and `Ore/Ice`
+- v2+: Per-block target overrides
+- v2+: Round-robin distribution under scarcity (v1 fills in priority order)
 
 **Display**
 - Status dashboard (inventory totals, warnings, spinner)
@@ -413,3 +429,100 @@ Captured from v1 code review for v2 attention:
 
 - `MoveAllOfType` currently returns `bool`; `TryMove` therefore performs two `GetCurrentAmount` walks (before / after) per move to recover the actual delta. Changing `MoveAllOfType`'s signature to `long moved` would let `TryMove` become a thin wrapper that needs no extra walk.
 - Layer 1 of `PullItemFromSources` skips `Minimum`-mode source quotas — a `Minimum=100` source holding 200 will not donate the 100 surplus. This matches the spec ("Minimum means *don't drain below*, not *share excess*") but a one-line code comment is worth adding.
+
+---
+
+## 13. Container Balancing
+
+The balancer keeps fuel and ammo levels at a configurable target on three classes of consumer block: reactors, gas generators / irrigation systems, and weapons. It owns dispatcher steps 3 (`StepCategorizeConsumers`) and 7 (`StepBalanceConsumers`), and adds a one-line guard to `StepSortGenericCargo` so the sorter no longer drains consumer inventories.
+
+### 13.1 Configured items and class targets
+
+The fuel item types are hardcoded for v1 and configured per-block-class via PB CustomData scalar keys:
+
+| Class | Item type | PB key | Target semantics | Default |
+|---|---|---|---|---|
+| Reactor | `Ingot/Uranium` | `reactorUraniumPerBlock` | Count target — fill each reactor up to this many ingots | `0` |
+| Gas | `Ore/Ice` | `gasIcePerBlock` | Count target — fill each gas / irrigation block up to this many ore | `0` |
+| Weapon | any accepted `AmmoMagazine/*` subtype | `weaponAmmoFillPercent` | Volume-percent target (0–100) — fill each weapon to this fraction of its inventory volume | `0` |
+
+A `0` value disables that class entirely, so the feature is opt-in and adding the balancer to an existing grid is a no-op until the user sets at least one non-zero target. Out-of-range values are clamped on parse with a one-shot warning (`balancer:bad-percent` for 0–100 violations, `balancer:bad-count:<key>` for negatives).
+
+### 13.2 Detection by item-acceptance probing
+
+`StepCategorizeConsumers` runs once per rescan and probes each managed block's inventory with `IMyInventory.CanItemsBeAdded` against a small set of test items. The result is cached on the block's `ContainerEntry`:
+
+| Detected `ConsumerKind` | Required-accept | Required-reject |
+|---|---|---|
+| `Reactor` | `Ingot/Uranium` | `Component/SteelPlate` |
+| `Gas` | `Ore/Ice` | `Component/SteelPlate` |
+| `Weapon` | *any* known `AmmoMagazine/*` | `Component/SteelPlate` |
+| `None` | (no match, or the block is a generic cargo container that accepts SteelPlate) | — |
+
+Probe precedence is Reactor → Gas → Weapon → None. The control item (`Component/SteelPlate`) rejects generic cargo containers — a real cargo container accepts SteelPlate, but a reactor or weapon does not — so a single positive probe is unambiguous.
+
+For weapons, the *accepted* magazine subtypes are cached on the entry so the balance step does not re-probe each tick. The candidate ammo list combines a vanilla seed list (NATO 25 mm, NATO 5.56 mm, missiles, autocannon, medium- and large-calibre) with every `AmmoMagazine/*` entry in `_knownItems`, so modded magazines are picked up after the catalog has seen one.
+
+The probing approach intentionally avoids a vanilla-interface whitelist. Modded irrigation systems, modded reactors, and modded turrets work as long as their inventory accepts the corresponding fuel/ammo and rejects generic components.
+
+### 13.3 Balance algorithm
+
+`StepBalanceConsumers` runs three sub-passes per cycle: reactors first, then gas, then weapons. Class order is intentional — under scarcity, critical-power demand wins. Inside each class, blocks are processed in `_entryByBlock` iteration order; fill-in-order under scarcity is the documented v1 behaviour.
+
+For **count classes** (reactor, gas), each block compares `GetCurrentAmount` against the configured target:
+- **Underfilled** — walk every entry on the grid as a potential source and `TryMove` until the target is met or sources are exhausted. Cross-consumer transfers are intentional, so a hand-loaded reactor's excess naturally feeds the next reactor.
+- **Overfilled** — push the excess back to containers tagged for the item's category (`Ingots` / `Ores`). When no route exists, log `balancer:no-route:<Category>` once and leave the excess.
+
+For **weapons** (volume-percent target), each weapon compares `inv.CurrentVolume` against `MaxVolume * percent / 100`:
+- **Underfilled** — iterate the cached `AcceptedAmmo` list; for each ammo type, pull one magazine at a time from any source and re-check `CurrentVolume` after each transfer. This is naturally correct for any magazine size (vanilla or modded) without needing per-magazine volume math.
+- **Overfilled** — push one magazine at a time out to containers tagged `Ammo`, oldest stack first, re-checking volume after each move. When no `Ammo` route exists, log `balancer:no-route:Ammo` once.
+
+Each sub-pass yields on `BudgetExceeded()` per block and `ChunkBoundary` every five blocks.
+
+### 13.4 Sort interaction guard
+
+`StepSortGenericCargo` iterates every block as a potential source. Without a guard, it would classify a reactor's Uranium as `Ingots` and move it to the nearest `[Ingots]`-tagged container, defeating the balancer. The guard, immediately after the existing `[Stock]` skip:
+
+```csharp
+ContainerEntry srcEntry;
+_entryByBlock.TryGetValue(block, out srcEntry);
+if (srcEntry != null && srcEntry.ConsumerKind != ConsumerKind.None) continue;
+```
+
+Blocks tagged `[NoBalance]` have their `ConsumerKind` forced to `None` by the categorize step, so they fall through and continue to participate in normal sort.
+
+### 13.5 `[NoBalance]` vs `[Ignore]`
+
+A user-facing distinction worth surfacing in any future doc:
+
+- **`[NoBalance]`** excludes the block from the balancer only. The sorter still iterates it as a generic container. Use this when the consumer-detection probing mis-classifies a normal cargo container as a consumer and you want it to keep participating in normal sort.
+- **`[Ignore]`** (existing) makes `IsManaged` return false during rescan, so the block is invisible to the entire script — sorter, balancer, and stock-fulfill all skip it. Use this when you have hand-loaded a reactor with extra Uranium and don't want anything to touch it.
+
+### 13.6 Out of scope for v1
+
+Captured here so future contributors don't re-litigate:
+
+- **Per-block target overrides** (e.g. `[BalanceTarget=100]` on a turret). PB is the single source of truth for "how much" in v1; user opted for the smallest config surface.
+- **Modded fuel / control items** beyond `Ingot/Uranium` and `Ore/Ice`. A modded thorium reactor is detected as a `Reactor` consumer (its inventory accepts Uranium and rejects SteelPlate), but only its Uranium slot is balanced; thorium passes through untouched.
+- **Per-item fine-grained config** (e.g. `Ingot/Uranium=100` line under `[Goose]`). Considered and rejected during brainstorming in favour of the three class-scalar keys.
+- **Round-robin distribution under scarcity.** v1 fills in iteration order — three reactors at target 100 with 250 Uranium total ends 100/100/50, not 84/83/83.
+- **Refinery / assembler input feeding.** Wiki §9 already lists this as separate v2+ Production work.
+- **Cross-grid (connector) balancing.** Inherits the same-construct rule from `IsManaged`.
+
+### 13.7 Files
+
+| File | Role |
+|---|---|
+| `Goose/Program.Balancer.cs` | New partial; owns `ConsumerKind`, the three lazy item-type properties, ammo-candidate cache, `StepCategorizeConsumers`, `StepBalanceConsumers`, helpers. |
+| `Goose/Program.Blocks.cs` | `ContainerEntry` extended with `ConsumerKind` and `AcceptedAmmo` fields. |
+| `Goose/Program.Config.cs` | `GooseConfig` extended with the three balancer keys; `StepParseConfigIfDirty` parses + clamps; two new pure helpers (`ClampNonNegativeCount`, `ClampPercent`). |
+| `Goose/Program.Dispatcher.cs` | Step list grew from 6 to 8; `StepFor` rewritten with explicit cases and a defensive `NoOpStep` fallback. |
+| `Goose/Program.Sorting.cs` | One-line guard in `StepSortGenericCargo`. |
+| `Goose.Tests/BalancerTests.cs` | New theory tests for `ComputeWeaponTargetVolume` and `IsConsumerKindFromProbes`. |
+| `Goose.Tests/ConfigTests.cs` | Extended with theories for `ClampNonNegativeCount` and `ClampPercent`. |
+
+### 13.8 Test gotcha — `MyItemType` ctor and the test runner
+
+The three balancer item types (`IngotUranium`, `OreIce`, `ComponentSteelPlate`) are exposed as **lazy-init properties** rather than `static readonly` fields. The `MyItemType` ctor performs a `MyDefinitionManager` registry lookup that throws `KeyNotFoundException` outside the SE runtime. With static-readonly fields, `Program`'s static ctor would run at first test access and the lookup would fail every test in the suite, not just the ones that touch the field. Lazy properties defer the lookup until first runtime use, so test cases that touch unrelated `Program.*` static helpers no longer trip it.
+
+The same gotcha applies to any future feature that needs a hardcoded `MyItemType`. Mirror the lazy-property pattern in `Program.Balancer.cs` rather than reaching for a static-readonly field.
