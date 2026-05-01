@@ -228,6 +228,7 @@ Examples that route ingots to a container: `Cargo Ingots`, `Ingots Bin`, `Forwar
 - `[Stock]` — per-container quota list in CustomData (see §6.2).
 - `[P:NN]` — priority in the container name. Lower number = higher priority. `[P:01]` is highest, `[P:99]` lowest. No tag = default priority 100.
 - `[Ignore]` and `[Locked]` — script does not access the block. Functionally identical in v1; `[Locked]` is the spelling players tend to use for blocks they have manually locked.
+- `[Type/Subtype:Value]` (stock containers only) — inline per-item quota override, e.g. `[Ingot/Iron:100M]`. Mirrors CustomData quota grammar; takes precedence over CustomData on conflict. See §6.2.
 
 **Display surfaces (v2+):** `[GooseStatus]`, `[GooseLog]`, `[GooseAutocraft]`, `[GooseLevel]`, `[GooseInventory]`
 
@@ -258,6 +259,8 @@ Examples that route ingots to a container: `Cargo Ingots`, `Ingots Bin`, `Forwar
   Construction=All      ; Fill to capacity
   ```
   Suffix `M`/`m` → Minimum, `L`/`l` → Limiter, no suffix → Exact, `All` literal → All. Container priority is set via `[P:NN]` in the **block name**, not in CustomData.
+
+  **Name-tag quota overrides.** Stock-container quotas may also be set inline in the block name using `[Type/Subtype:Value]` tokens — for example, `Cargo Stock [Stock] [Ingot/Iron:100M] [Component/SteelPlate:50]`. The value half mirrors CustomData (bare integer = Exact, `M` = Minimum, `L` = Limiter, `All` = uncapped). When a name tag and a CustomData entry both target the same item, the **name tag wins silently** — the CustomData document is left untouched and the auto-template (commented "Observed items" lines) is unaware of name tags. Whitespace inside the brackets and around the colon is tolerated. A bracketed token without both `/` and `:` is not a quota tag and is skipped silently, so `[Stock]`, `[P:NN]`, `[Ignore]`, and bare category tags don't collide. A token containing both `/` and `:` that fails to parse fires a one-shot warning.
 
 - **Display surface CustomData** (v2+, when displays ship) — which surface index maps to which role:
   ```
