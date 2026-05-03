@@ -71,6 +71,7 @@ If the script doesn't seem to be doing what you expect:
 1. **Is it paused?** The status line will read `[PAUSED]`. Run `resume`.
 2. **Is the block on the same construct?** Goose ignores other constructs.
 3. **Is the block tagged `[Ignore]` or `[Locked]`?** Both opt it out of management.
-4. **Did you rename a block?** Run `rescan` to pick up name changes immediately, or wait for the next interval.
-5. **Are quotas not parsing?** Check Warnings on the Echo and look for `nametag:parse:` or shape errors.
-6. **Is the balancer not filling a reactor / weapon / gas?** Make sure the right `*FillPercent` is non-zero and the block isn't `[NoBalance]`.
+4. **Is the block on a subgrid past a `[NoSubgrid]`-tagged base?** A rotor / piston / hinge base tagged `[NoSubgrid]` excludes its top grid and every grid downstream of it — check every mechanical base between the PB and the missing block.
+5. **Did you rename a block?** Run `rescan` to pick up name changes immediately, or wait for the next interval.
+6. **Are quotas not parsing?** Check Warnings on the Echo and look for `nametag:parse:` or shape errors.
+7. **Is the balancer not filling a reactor / weapon / gas?** Make sure the right `*FillPercent` is non-zero and the block isn't `[NoBalance]`.

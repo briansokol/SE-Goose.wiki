@@ -20,6 +20,8 @@ Goose manages every block on the **same construct** as the Programmable Block th
 
 There is no block group to configure. If the block is on the same construct and has an inventory, Goose can see it.
 
+Subgrids attached via rotors, pistons, and hinges are included by default — Goose walks every mechanical connection from the PB's grid out to leaf grids. Use `[NoSubgrid]` (below) to prune branches you don't want managed.
+
 ### Opting blocks out
 
 Add `[Ignore]` or `[Locked]` anywhere in a block's name to remove it from management. The two tags are equivalent — pick whichever reads better in your naming scheme.
@@ -27,6 +29,21 @@ Add `[Ignore]` or `[Locked]` anywhere in a block's name to remove it from manage
 ```
 Cargo Container [Locked]
 ```
+
+### Opting out an entire subgrid
+
+Add `[NoSubgrid]` to the **base** of a rotor, piston, or hinge to exclude its top grid — and every grid mechanically downstream of it — from management. The cascade is automatic: nothing past the tagged base is ever scanned.
+
+```
+Drill Rotor Base [NoSubgrid]
+```
+
+`[NoSubgrid]` is distinct from `[Ignore]` / `[Locked]`:
+
+- `[Ignore]` / `[Locked]` excludes a **single block**.
+- `[NoSubgrid]` excludes a **whole subtree** of grids past the tagged mechanical base.
+
+Reach for `[NoSubgrid]` when you have a drill arm, parking rotor, or detachable docking pylon whose contents Goose should never touch.
 
 ## PB CustomData — `[Goose]` section
 

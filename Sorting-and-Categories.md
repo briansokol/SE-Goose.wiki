@@ -49,6 +49,7 @@ These tags also need their brackets — Goose matches them with the brackets as 
 - `[Stock]` — see [Stock Containers](Stock-Containers).
 - `[NoBalance]`, `[Balance=N]` — see [Consumer Balancing](Consumer-Balancing).
 - `[Ignore]`, `[Locked]` — see [Setup and Configuration](Setup-and-Configuration#opting-blocks-out).
+- `[NoSubgrid]` (rotor / piston / hinge **base** only) — excludes the top grid and everything mechanically downstream. See [Setup and Configuration](Setup-and-Configuration#opting-out-an-entire-subgrid).
 - `[<Type>/<Subtype>:<Value>]` — see [Name-Tag Quota Overrides](Name-Tag-Quota-Overrides).
 
 ## Default classification
