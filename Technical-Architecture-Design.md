@@ -122,6 +122,8 @@ Block lists are cached between rescans. A rescan is triggered by:
 
 Every access to a cached block validates `block != null && !block.Closed && block.IsSameConstructAs(Me)` before use; stale entries are dropped in place. This tolerates destroyed or detached blocks without waiting for the next scheduled rescan.
 
+The scope set (the grid IDs the script considers in-scope, distinct from the block list) is recomputed by dispatcher step 0 (`RebuildScope`). A cheap FNV-1a hash over mechanical attach state, connector dock state, and the `[NoSubgrid]` / `[Federate]` tags runs every tick; when it differs from the stored hash, a full rebuild is triggered. The interval rescan (`rescanIntervalTicks`, default 600) is the safety net for things the hash misses — modded blocks not enumerated through the cached raw lists, and new blocks built between rebuilds.
+
 ### 3.3 Config loading
 
 `[Goose]` section on PB CustomData is parsed via `MyIni` at startup and on each rescan. Per-block config (stock container quotas, display surface roles, exclusions) is parsed when that block is first seen after a rescan. Parsing results are stored on the block's wrapper (if any) or in a side dictionary keyed by the block.
