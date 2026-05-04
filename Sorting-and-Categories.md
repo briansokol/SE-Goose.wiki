@@ -50,6 +50,7 @@ These tags also need their brackets — Goose matches them with the brackets as 
 - `[NoBalance]`, `[Balance=N]` — see [Consumer Balancing](Consumer-Balancing).
 - `[Ignore]`, `[Locked]` — see [Setup and Configuration](Setup-and-Configuration#opting-blocks-out).
 - `[NoSubgrid]` (rotor / piston / hinge **base** only) — excludes the top grid and everything mechanically downstream. See [Setup and Configuration](Setup-and-Configuration#opting-out-an-entire-subgrid).
+- `[Federate]` (connector on the **PB grid** only) — admits the currently-locked remote ship into scope. Single-side opt-in; non-transitive through further connectors. See [Setup and Configuration](Setup-and-Configuration#federating-docked-ships).
 - `[<Type>/<Subtype>:<Value>]` — see [Name-Tag Quota Overrides](Name-Tag-Quota-Overrides).
 
 ## Default classification

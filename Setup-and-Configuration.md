@@ -45,6 +45,22 @@ Drill Rotor Base [NoSubgrid]
 
 Reach for `[NoSubgrid]` when you have a drill arm, parking rotor, or detachable docking pylon whose contents Goose should never touch.
 
+### Federating docked ships
+
+By default Goose only manages your own ship. To extend management onto a docked ship, add `[Federate]` to a connector **on the PB grid**. Whatever ship locks to that connector is admitted into scope; when it undocks, it falls back out automatically on the next rescan.
+
+```
+Docking Connector A [Federate]
+```
+
+Federation is **single-side opt-in** — only your `[Federate]` tag matters. The remote ship cannot opt itself in, and you cannot accidentally pull it in by docking to *its* connector. Tag a connector you control.
+
+Federation is **non-transitive through further connectors**: once Goose admits a docked ship, that ship's own `[Federate]` connectors are ignored, so a third ship docking onto the docked ship is *not* pulled in. Mechanical edges on the docked ship (rotors, pistons, hinges) *are* followed normally — turret subgrids, piston-mounted cargo, and so on are all managed.
+
+Use `[NoSubgrid]` on the docked ship's mechanical bases if you want to prune specific subtrees there as well.
+
+The whole feature can be turned off with the `enableConnectorFederation` INI key (below). When disabled, every `[Federate]` tag is ignored — useful for quick troubleshooting without untagging connectors.
+
 ## PB CustomData — `[Goose]` section
 
 All script-level configuration lives in a single `[Goose]` section in the PB's CustomData. Goose re-reads this section whenever it changes; you do not need to recompile.
@@ -74,6 +90,7 @@ weaponAmmoFillPercent=0
 | `debugLogging` | `false` | When `true`, every transfer and balancer action is logged. |
 | `maxActionLogEntries` | `48` | Most-recent actions kept for the Echo display. |
 | `maxWarningEntries` | `32` | Distinct warnings remembered before old ones roll off. |
+| `enableConnectorFederation` | `true` | Master kill-switch for connector federation. When `false`, all `[Federate]`-tagged connectors are ignored. |
 | `reactorUraniumFillPercent` | `0` (off) | See [Consumer Balancing](Consumer-Balancing). 0–100. |
 | `gasIceFillPercent` | `0` (off) | See [Consumer Balancing](Consumer-Balancing). 0–100. |
 | `weaponAmmoFillPercent` | `0` (off) | See [Consumer Balancing](Consumer-Balancing). 0–100. |
@@ -102,3 +119,4 @@ Run the PB with one of these arguments (Toolbar action → "Run with argument", 
 | `pause` | Stop running the per-tick pipeline. Discovery state is preserved; nothing transfers. |
 | `resume` | Resume after `pause`. |
 | `debug on` / `debug off` | Toggle `debugLogging` without editing CustomData. |
+| `reset-scope` | Clear the in-scope grid set and force a full rebuild on the next tick. Useful when scope appears wrong (e.g. a docked ship didn't drop after undocking, or a newly tagged `[Federate]` connector isn't being honored). |

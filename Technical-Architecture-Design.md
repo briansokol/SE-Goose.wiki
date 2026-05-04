@@ -230,6 +230,7 @@ Examples that route ingots to a container: `Cargo Ingots`, `Ingots Bin`, `Forwar
 - `[P:NN]` — priority in the container name. Lower number = higher priority. `[P:01]` is highest, `[P:99]` lowest. No tag = default priority 100.
 - `[Ignore]` and `[Locked]` — script does not access the block at all (rescan filter excludes it). Functionally identical in v1; `[Locked]` is the spelling players tend to use for blocks they have manually locked.
 - `[NoSubgrid]` (rotor / piston / hinge **base** only) — excludes the base's top grid from the scope BFS, which transitively excludes every grid mechanically downstream. The base block itself is still managed (it's on the PB's grid or another in-scope grid); only the cascade past it is pruned. Read by `RebuildScope` from `CustomName`; honored by `BuildScope` as a `continue` before enqueueing the top grid.
+- `[Federate]` (connector on the **PB grid** only) — admits the remote (`OtherConnector.CubeGrid`) of a currently-locked connector into the scope set. Single-side opt-in: only the PB-grid side's tag is consulted. Non-transitive through further connectors — `BuildScope` only walks `ConnectorEdge` entries whose `OwnerGridId == rootGridId`, so a docked ship's own `[Federate]` connectors are ignored. Mechanical edges on the docked ship are followed normally, so its rotor / piston / hinge subgrids are still managed. Master kill-switch: `[Goose].enableConnectorFederation` (default `true`).
 - `[NoBalance]` — opts the block out of the balancer (§13) only. The sorter still iterates it as a normal generic container. Use `[Ignore]` if you want the script to leave the block alone entirely.
 - `[Balance=N]` (consumer blocks only) — per-block override of the class percent with a unit count, e.g. `Big Reactor [Balance=200]` fills exactly 200 Uranium ingots regardless of `reactorUraniumFillPercent`. Works on reactors, gas / irrigation blocks (Ice units), and weapons (total magazine count). Tagged blocks bypass the class enable check, so a `[Balance=N]`-tagged block runs even when its class percent is 0.
 - `[Type/Subtype:Value]` (stock containers only) — inline per-item quota override, e.g. `[Ingot/Iron:100M]`. Mirrors CustomData quota grammar; takes precedence over CustomData on conflict. See §6.2.
@@ -314,6 +315,7 @@ Initial command surface (names tentative — subsystem specs will finalize):
 
 - `rescan` — force an immediate rescan on the next tick
 - `reset-learned` — clear `[Goose.Learned]` from Storage
+- `reset-scope` — clear the in-scope grid set and force a full BFS rebuild on the next tick (in-game troubleshooting for federation / subgrid scope issues)
 - `pause` / `resume` — suspend / restart the step runner
 - `debug <on|off>` — verbose logging toggle
 
