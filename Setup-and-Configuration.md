@@ -76,6 +76,7 @@ maxWarningEntries=32
 reactorUraniumFillPercent=0
 gasIceFillPercent=0
 weaponAmmoFillPercent=0
+enableSameRoleBalancing=false
 
 ; Routing overrides — force a specific TypeId into a specific category.
 ; Override.MyObjectBuilder_Datapad=Misc
@@ -94,6 +95,7 @@ weaponAmmoFillPercent=0
 | `reactorUraniumFillPercent` | `0` (off) | See [Consumer Balancing](Consumer-Balancing). 0–100. |
 | `gasIceFillPercent` | `0` (off) | See [Consumer Balancing](Consumer-Balancing). 0–100. |
 | `weaponAmmoFillPercent` | `0` (off) | See [Consumer Balancing](Consumer-Balancing). 0–100. |
+| `enableSameRoleBalancing` | `false` | When `true`, redistributes items across non-Stock containers sharing a category tag so each `[P:NN]` priority tier holds an equal share per item type. Higher-priority tiers fill first; overflow lands in lower tiers. See [§13.11](Technical-Architecture-Design#1311-same-role-container-balancing-step-8). |
 | `Override.<TypeId>` | — | Force a specific item TypeId into a specific category. Value must be one of the category names listed in [Sorting and Categories](Sorting-and-Categories). |
 
 Out-of-range fill percents are clamped to `0..100` and a warning is logged once.

@@ -53,6 +53,11 @@ This document details out a wishlist of features for a Space Engineers Inventory
         - Both vanilla gas generators and modded irrigation systems are detected by item-acceptance probing.
     - Per-block unit-count override via `[Balance=N]` name tag (e.g. `Big Reactor [Balance=200]`) — replaces the class percent with an exact unit count for that block. Works on all three classes and is honored even when the class percent is `0`.
     - Per-block opt-out via the `[NoBalance]` name tag (excludes the balancer only — sorter still touches the block). Use the existing `[Ignore]` tag for total exclusion.
+- **Same-Role Container Balancing — Implemented in v1 (opt-in via PB CustomData)** — see [§13.11 Same-role container balancing](Technical-Architecture-Design#1311-same-role-container-balancing-step-8) on the Architecture page.
+    - `enableSameRoleBalancing=true` in `[Goose]` redistributes items across non-Stock containers that share a category tag so each `[P:NN]` priority tier holds an equal share per item type.
+    - Higher-priority tiers fully pack first; items already sitting in lower-priority tiers are pulled UP into higher-priority tiers when they have room. Overflow only flows DOWN once the upper tier is full.
+    - `[Stock]` containers are NEVER touched — their contents remain governed by the per-item quotas system.
+    - Off by default. The script live-merges the key into `[Goose]` on first parse so it appears with a commented hint automatically.
 - **OFF by default (v2+)**
     - Refinery Handling
     - Assembler Autocrafting

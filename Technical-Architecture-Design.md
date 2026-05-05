@@ -83,14 +83,14 @@ Order is significant — later steps depend on state produced by earlier ones. E
 | 5 | Fulfill stock container quotas | Sorting | ✅ |
 | 6 | Sort generic cargo by type | Sorting | ✅ |
 | 7 | Balance consumer blocks (Uranium fill, Ice fill, ammo fill) | Balancer | ✅ |
-| 8 | Balance same-role generic containers | Sorting | v2+ |
+| 8 | Balance same-role generic containers (opt-in via `enableSameRoleBalancing`) | Sorting | ✅ |
 | 9 | Feed refineries | Production | v2+ |
 | 10 | Update assembler queues | Production | v2+ |
 | 11 | Bottle refill (H₂ / O₂ via generators) | Production | v2+ |
 | 12 | Render displays | Display | v2+ |
 | 13 | Persist learned state if dirty | State | v2+ |
 
-**v1 implements steps 0–7.** Steps 8–13 are designed-for but not yet wired into the dispatcher. The dispatcher's `StepFor(int i)` switch maps 0–7 explicitly in v1 with a defensive no-op enumerator for any higher index; later versions will extend it. See §13 for the Container Balancing subsystem (steps 3 and 7).
+**v1 implements steps 0–8.** Step 8 is off by default; opt in via `enableSameRoleBalancing=true` in PB CustomData. Steps 9–13 are designed-for but not yet wired into the dispatcher. The dispatcher's `StepFor(int i)` switch maps 0–8 explicitly in v1 with a defensive no-op enumerator for any higher index; later versions will extend it. See §13 for the Container Balancing subsystem (steps 3, 7, and 8).
 
 The step list lives in one place (the dispatcher's init) so its order and membership are visible at a glance.
 
@@ -257,12 +257,13 @@ Examples that route ingots to a container: `Cargo Ingots`, `Ingots Bin`, `Forwar
   reactorUraniumFillPercent=0    ; 0-100, percent of each reactor's inventory volume
   gasIceFillPercent=0             ; 0-100, percent of each gas/irrigation block's inventory volume
   weaponAmmoFillPercent=0         ; 0-100, percent of each weapon's inventory volume
+  enableSameRoleBalancing=false   ; redistribute items across same-role non-Stock containers
   ```
   `Override.<TypeId>/<SubtypeId>=<ItemCategory>` overrides the built-in classifier for a specific item.
 
-  The three `*FillPercent` keys configure the Container Balancing subsystem (§13). All default to `0` (balancer disabled for that class) so an existing grid behaves identically until at least one key is set non-zero. Out-of-range values are clamped to 0–100 with a one-shot warning (`balancer:bad-percent:<key>`).
+  The three `*FillPercent` keys plus `enableSameRoleBalancing` configure the Container Balancing subsystem (§13). All default to disabling state (`0` for the percent keys, `false` for same-role balancing) so an existing grid behaves identically until the feature is turned on. Out-of-range percent values are clamped to 0–100 with a one-shot warning (`balancer:bad-percent:<key>`).
 
-  **Live-merge:** the script appends any of the three balancer keys that are missing from `[Goose]` with a default of `0` and a commented hint, on the first parse after they are absent. Existing keys and user comments are preserved untouched.
+  **Live-merge:** the script appends any of the four balancer-related keys that are missing from `[Goose]` with their default value and a commented hint, on the first parse after they are absent. Existing keys and user comments are preserved untouched.
 
 - **Stock container CustomData** — per-item quotas. Keys are item SubtypeId; values use a single-letter suffix (case-insensitive) to choose the mode:
   ```
@@ -332,7 +333,7 @@ Architecture choices above are sized to support the following features across su
 - ✅ Stock containers with per-item quotas (exact / minimum / limiter / All)
 - ✅ Exclusion of `[Ignore]` / `[Locked]` blocks
 - ✅ Drain production-block OUTPUT inventories into category routes (refinery / assembler input is left untouched in v1)
-- v2+: Balancing across same-role containers
+- ✅ Same-role container balancing (opt-in via `enableSameRoleBalancing`; see §13.11)
 - v2+: Cross-connector sorting via `[ALLOW]` tags
 
 **Production**
@@ -582,3 +583,66 @@ Captured here so future contributors don't re-litigate:
 The three balancer item types (`IngotUranium`, `OreIce`, `ComponentSteelPlate`) are exposed as **lazy-init properties** rather than `static readonly` fields. The `MyItemType` ctor performs a `MyDefinitionManager` registry lookup that throws `KeyNotFoundException` outside the SE runtime. With static-readonly fields, `Program`'s static ctor would run at first test access and the lookup would fail every test in the suite, not just the ones that touch the field. Lazy properties defer the lookup until first runtime use, so test cases that touch unrelated `Program.*` static helpers no longer trip it.
 
 The same gotcha applies to any future feature that needs a hardcoded `MyItemType`. Mirror the lazy-property pattern in `Program.Balancer.cs` rather than reaching for a static-readonly field.
+
+### 13.11 Same-role container balancing (step 8)
+
+Step 8 (`StepBalanceSameRoleContainers`, `Goose/Program.RoleBalancer.cs`) redistributes items across **non-Stock** containers that share a category tag so each priority **tier** holds an equal share per item type. Off by default; opt in with `enableSameRoleBalancing=true` in PB CustomData. The script live-merges the key on first parse with a commented hint, so a fresh PB self-documents the option.
+
+#### Data flow
+
+For each entry in `_containersByCategory`, the step filters out:
+
+- `[Stock]` containers (`e.IsStock == true`) — owned by step 5 (`StepFulfillStockQuotas`).
+- Consumer blocks (`e.ConsumerKind != ConsumerKind.None`) — owned by step 7 (`StepBalanceConsumers`).
+- Closed/destroyed blocks (`!ValidateBlock(...)`).
+- Entries with a `null` inventory.
+
+Surviving candidates are partitioned into **tiers** by their `[P:NN]` priority (entries are already sorted ascending in `_containersByCategory`). Tiers process ascending — the highest-priority tier (lowest numeric `[P:NN]`) goes first.
+
+#### Per-tier algorithm
+
+For each tier `T`, ascending:
+
+1. **Pull-up.** For every item type observed in any tier below `T`, drain the lower tiers into containers in `T` (round-robin upper-by-position, then lower-by-position). The existing `MoveAllOfType` helper clamps each transfer to the destination's reported capacity, so partial fits are handled naturally. The phase ends when every upper container refuses further transfers of every type.
+2. **Within-tier even split.** For each item type observed in tier `T`:
+    - Build per-container holdings into a `long[]` indexed by tier position.
+    - Probe each container's additional capacity for the type via `ProbeAdditionalCapacity` — a coarse log-scale series of `CanItemsBeAdded` calls that returns `long.MaxValue` for "unbounded" and `0` for "full."
+    - Compute equal-share targets via the pure helper `ComputeEqualSplitTargets(holdings, capacity, targets)`. The helper water-fills around capacity caps: if a small container can't hold its naive equal share, the helper assigns it its ceiling and redistributes the leftover to the still-uncapped containers.
+    - Apply targets pairwise — for each over-target source, transfer to each under-target destination via `TryMove` (which returns the actual delta, accounting for partial-fit clamps).
+
+When a tier is genuinely full and lower tiers still hold items of the same type, the leftovers are left in the lower tiers — the next-iteration tier (`T+1`) processes them via its own within-tier split. There is no explicit overflow phase.
+
+#### Yielding cadence
+
+The step yields aggressively to stay within the per-tick instruction budget (`BudgetExceeded()`):
+
+- `BudgetHit` after each transfer pair.
+- `BudgetHit` after each item type within a tier.
+- `BudgetHit` between tiers.
+- `ChunkBoundary` between categories.
+
+A full pass typically spreads across many ticks on a busy grid; per-tick work stays well below the 50K instruction limit. The C# iterator state machine preserves loop indices across yields, so resuming is automatic and no separate snapshot/restore code is needed.
+
+#### Pure helpers (testable)
+
+- `ComputeBalanceTransfer(srcCount, dstCount, dstRemainingCapacity)` — half-the-diff with capacity clamp; convenience for callers that prefer pair-at-a-time math.
+- `ComputeEqualSplitTargets(currentHoldings, additionalCapacity, outTargets)` — water-fills equal-share targets across a tier given per-container capacity ceilings.
+- `WillSameRoleBalancingRun(configEnabled, candidateCount)` — predicates step entry; captures the off-by-default + needs-≥2-candidates gate.
+
+#### Excluded (by design)
+
+| Container kind | Why excluded |
+|---|---|
+| `[Stock]` | Quotas already authoritative (step 5). |
+| Consumer blocks (`ConsumerKind != None`) | Consumer fill already authoritative (step 7). |
+| `[NoBalance]` | Tag scopes only to the consumer balancer; same-role balancer ignores it. (Containers tagged for both `[NoBalance]` and a category are still balanced — the tag is a no-op here.) |
+| `[Ignore]` / `[Locked]` | `ValidateBlock` filters them out for the entire script. |
+
+#### Files
+
+| File | Role |
+|---|---|
+| `Goose/Program.RoleBalancer.cs` | New partial; owns `StepBalanceSameRoleContainers`, the per-tier iterators, and the static helpers `ComputeBalanceTransfer`, `ComputeEqualSplitTargets`, `WillSameRoleBalancingRun`. |
+| `Goose/Program.Config.cs` | `GooseConfig.EnableSameRoleBalancing` field; `StepParseConfigIfDirty` parses the bool; `EnsureBalancerKeysPopulated` live-merges the key with a hint. |
+| `Goose/Program.Dispatcher.cs` | Step list grew from 9 to 10; `StepFor` adds `case 9`. |
+| `Goose.Tests/RoleBalancerTests.cs` | Theory tests for the three pure helpers. |
