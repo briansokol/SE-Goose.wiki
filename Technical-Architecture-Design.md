@@ -223,7 +223,7 @@ Mixed: **role via tags in block names, quantitative config via `[Goose]` MyIni i
 
 Both are matched by case-sensitive substring scan against `CustomName`.
 
-**Category tags (v1, 11 categories — bare words):** `Ingots`, `Ores`, `Components`, `Prototech`, `Tools`, `Weapons`, `Ammo`, `Consumables`, `Ingredients`, `Meals`, `Misc`
+**Category tags (v1, 12 categories — bare words):** `Ingots`, `Ores`, `Components`, `Prototech`, `Tools`, `Weapons`, `Ammo`, `Consumables`, `Ingredients`, `Meals`, `Seeds`, `Misc`
 
 Examples that route ingots to a container: `Cargo Ingots`, `Ingots Bin`, `Forward Ingots Storage`.
 

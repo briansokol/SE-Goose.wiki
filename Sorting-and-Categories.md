@@ -16,6 +16,7 @@ Goose sorts loose items by **category**. Each category has a tag; tag a containe
 | `Consumables` | Edible items that aren't ingredients or meals. |
 | `Ingredients` | Cooking ingredients (consumable subtype "Ingredient*"). |
 | `Meals` | Cooked meals (consumable subtype "Meal*"). |
+| `Seeds` | Plantable seeds (`MyObjectBuilder_SeedItem`). |
 | `Misc` | Datapads and anything Goose doesn't recognize. |
 
 Brackets around a category tag are **optional**. `Ingots Container`, `Ingots-Container`, and `Cargo Container [Ingots]` are all picked up as ingots routes. The bracketed form is recommended because it's explicit and is unambiguous if your block name happens to contain one of the category words for unrelated reasons (for example, a container literally named `Steel Ingots Storage`).
@@ -64,6 +65,7 @@ When an item arrives in some non-stock inventory, Goose looks at its TypeId / Su
 - `MyObjectBuilder_PhysicalGunObject`: welder/grinder/drill subtypes → **Tools**, weapon-shaped subtypes → **Weapons**
 - `MyObjectBuilder_OxygenContainerObject`, `MyObjectBuilder_GasContainerObject` → **Tools**
 - `MyObjectBuilder_ConsumableItem`: ingredient subtype → **Ingredients**, meal subtype → **Meals**, otherwise **Consumables**
+- `MyObjectBuilder_SeedItem` → **Seeds**
 - Anything else → **Misc**
 
 If Goose puts an item in the wrong place, override it in the PB CustomData:
