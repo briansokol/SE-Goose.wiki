@@ -603,14 +603,18 @@ Surviving candidates are partitioned into **tiers** by their `[P:NN]` priority (
 
 For each tier `T`, ascending:
 
-1. **Pull-up.** For every item type observed in any tier below `T`, drain the lower tiers into containers in `T` (round-robin upper-by-position, then lower-by-position). The existing `MoveAllOfType` helper clamps each transfer to the destination's reported capacity, so partial fits are handled naturally. The phase ends when every upper container refuses further transfers of every type.
-2. **Within-tier even split.** For each item type observed in tier `T`:
+1. **Pull-up.** For every item type observed in any tier below `T` **that classifies into the current category**, drain the lower tiers into containers in `T` (round-robin upper-by-position, then lower-by-position). The existing `MoveAllOfType` helper clamps each transfer to the destination's reported capacity, so partial fits are handled naturally. The phase ends when every upper container refuses further transfers of every in-category type.
+2. **Within-tier even split.** For each item type observed in tier `T` **that classifies into the current category**:
     - Build per-container holdings into a `long[]` indexed by tier position.
     - Probe each container's additional capacity for the type via `ProbeAdditionalCapacity` — a coarse log-scale series of `CanItemsBeAdded` calls that returns `long.MaxValue` for "unbounded" and `0` for "full."
     - Compute equal-share targets via the pure helper `ComputeEqualSplitTargets(holdings, capacity, targets)`. The helper water-fills around capacity caps: if a small container can't hold its naive equal share, the helper assigns it its ceiling and redistributes the leftover to the still-uncapped containers.
     - Apply targets pairwise — for each over-target source, transfer to each under-target destination via `TryMove` (which returns the actual delta, accounting for partial-fit clamps).
 
 When a tier is genuinely full and lower tiers still hold items of the same type, the leftovers are left in the lower tiers — the next-iteration tier (`T+1`) processes them via its own within-tier split. There is no explicit overflow phase.
+
+#### Multi-tag containers and the per-category filter
+
+Both phases gate every item type they touch through `Classify(type) == category` so a multi-tag container only contributes its in-category items to the current pass. Without this filter, a container tagged `Ores Ingots [P:50]` sitting alongside two `Ores [P:01]` containers would have its Ingots pulled up into the Ores boxes; the next sort cycle would route them back, oscillating items between containers and burning instruction budget every tick. With the filter, the multi-tag container participates in the `Ores` pass for its ores only, then again in the `Ingots` pass for its ingots only, naturally separating the two concerns.
 
 #### Yielding cadence
 
