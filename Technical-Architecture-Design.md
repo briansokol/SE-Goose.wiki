@@ -65,7 +65,7 @@ bool BudgetExceeded()
     => Runtime.CurrentInstructionCount > Config.InstructionBudgetFraction * Runtime.MaxInstructionCount;
 ```
 
-`InstructionBudgetFraction` defaults to ~0.5 — half of what the script is allowed to consume in a tick, leaving headroom for other scripts on the same construct and for Space Engineers' own work. Step bodies call `BudgetExceeded()` at loop seams and `yield return YieldReason.BudgetHit` when it fires.
+`InstructionBudgetFraction` defaults to `0.8` — most of what the script is allowed to consume in a tick, leaving roughly 20% headroom for other scripts on the same construct and for Space Engineers' own work. Step bodies call `BudgetExceeded()` at loop seams and `yield return YieldReason.BudgetHit` when it fires. Lower it via `budgetFraction=` in PB CustomData if other scripts on the construct need more headroom.
 
 Steps may also yield at explicit chunk boundaries (e.g. every N containers processed) with `YieldReason.ChunkBoundary` even when the budget isn't stressed, so a single tick never monopolizes the schedule.
 
@@ -249,7 +249,7 @@ Examples that route ingots to a container: `Cargo Ingots`, `Ingots Bin`, `Forwar
   ```
   [Goose]
   rescanIntervalTicks=600
-  budgetFraction=0.5
+  budgetFraction=0.8
   debugLogging=false
   maxActionLogEntries=48
   maxWarningEntries=32

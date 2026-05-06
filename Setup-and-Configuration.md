@@ -68,7 +68,7 @@ All script-level configuration lives in a single `[Goose]` section in the PB's C
 ```ini
 [Goose]
 rescanIntervalTicks=600
-budgetFraction=0.5
+budgetFraction=0.8
 debugLogging=false
 maxActionLogEntries=48
 maxWarningEntries=32
@@ -87,7 +87,7 @@ enableSameRoleBalancing=false
 | Key | Default | Notes |
 | --- | --- | --- |
 | `rescanIntervalTicks` | `600` | Ticks between full block rescans. The `rescan` command forces an immediate rescan. |
-| `budgetFraction` | `0.5` | Fraction of the PB instruction budget Goose is allowed to use per tick. Lower values smooth performance on busy grids; higher values let Goose finish each cycle sooner. |
+| `budgetFraction` | `0.8` | Fraction of the PB instruction budget Goose is allowed to use per tick. Lower values smooth performance on busy grids; higher values let Goose finish each cycle sooner. |
 | `debugLogging` | `false` | When `true`, every transfer and balancer action is logged. |
 | `maxActionLogEntries` | `48` | Most-recent actions kept for the Echo display. |
 | `maxWarningEntries` | `32` | Distinct warnings remembered before old ones roll off. |
