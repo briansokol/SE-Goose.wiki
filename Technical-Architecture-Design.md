@@ -48,12 +48,12 @@ The dispatcher (`StepRunner`) holds:
 - the current step index,
 - the current step's live `IEnumerator<YieldReason>` (null if the next tick starts a new step).
 
-Each tick, `Main` calls `StepRunner.Tick()`:
+Each tick, `Main` calls `StepRunner.Tick()`, which **pumps the work iterator repeatedly until the budget is hit** rather than running a single `MoveNext` per tick:
 
 1. If no live enumerator, create one from the current step's factory.
-2. While within the tick's instruction budget, call `enumerator.MoveNext()`.
-3. If `MoveNext` returns `false`, the step is finished — dispose, clear the enumerator, advance the step index (wrap to 0 at end of list), and optionally start the next step in the same tick if budget allows.
-4. If `MoveNext` returns `true`, the step yielded — keep the enumerator, end the tick.
+2. Call `enumerator.MoveNext()`.
+3. If `MoveNext` returns `false`, the step is finished — dispose, clear the enumerator, advance the step index (wrap to 0 at end of list), and end the tick (the next tick starts the next step fresh).
+4. If `MoveNext` returns `true`, the step yielded — keep the enumerator. If `BudgetExceeded()` is now true, end the tick; otherwise loop back to step 2 immediately. A `YieldReason.ChunkBoundary` no longer costs a full tick of latency — only a `BudgetHit` (or hard-cap) actually ends the tick.
 5. Any exception inside `MoveNext` is caught, logged with `step.Name`, the enumerator is discarded, and the step index advances. The failing step does **not** retry in a tight loop.
 
 ### 2.3 Instruction budget
