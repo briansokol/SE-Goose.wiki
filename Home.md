@@ -14,4 +14,5 @@ Goose is a Space Engineers Programmable Block script for inventory management. I
 ## Design Docs
 
 - [Technical Architecture Design](Technical-Architecture-Design)
-- [Inventory Sorter ‐ Functional Design](Inventory-Sorter-%E2%80%90-Functional-Design)
+- [Inventory Sorter ‐ Functional Design](Inventory-Sorter-%E2%80%90-Functional-Design) (V1)
+- [Production Management ‐ Functional Design](Production-Management-%E2%80%90-Functional-Design) (V2 — design only, not yet implemented)
