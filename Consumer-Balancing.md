@@ -14,12 +14,12 @@ In the PB's `[Goose]` section:
 
 ```ini
 [Goose]
-reactorUraniumIngotsPer1000L=25
+reactorUraniumIngotsPer1000L=10
 gasIceFillPercent=80
 weaponAmmoFillPercent=100
 ```
 
-Reactors use a **uranium ingots per 1000L of inventory volume** target. Goose computes each reactor's natural target as `round(volumeL / 1000) × ratio` and pulls/pushes uranium to match. Reactors with **less than 1000L** of inventory volume are floored to **10 ingots** when the feature is active (so a small reactor still has spark fuel). `0` disables reactor balancing. Negative values are clamped to `0` with a one-shot warning.
+Reactors use a **uranium ingots per 1000L of inventory volume** target. Goose computes each reactor's natural target as `(floor(volumeL / 1000) + 1) × ratio` — the first 1000L of inventory volume earns one full bucket of `ratio` ingots, every additional 1000L adds another bucket. So with `ratio = 10`: a reactor with 1–999L of inventory wants 10 ingots, 1000–1999L wants 20, 2000–2999L wants 30, and so on. `0` disables reactor balancing. Negative values are clamped to `0` with a one-shot warning.
 
 Gas generators and weapons still use a **percent of inventory volume** target (`0..100`). `0` disables that class. Out-of-range percent values are clamped and warn once.
 
@@ -33,7 +33,7 @@ The three classes are processed in order **Reactor → Gas → Weapon** within a
 
 ### Migrating from `reactorUraniumFillPercent`
 
-Earlier versions used `reactorUraniumFillPercent` (0..100) for reactors. That key has been replaced by `reactorUraniumIngotsPer1000L`. If your CustomData still has the old key, Goose will log a one-shot deprecation warning on the next parse and ignore it. Delete the old line and add the new key (suggested value: `25`).
+Earlier versions used `reactorUraniumFillPercent` (0..100) for reactors. That key has been replaced by `reactorUraniumIngotsPer1000L`. If your CustomData still has the old key, Goose will log a one-shot deprecation warning on the next parse and ignore it. Delete the old line and add the new key (suggested value: `10`).
 
 ## Per-block overrides
 
@@ -64,6 +64,6 @@ In practice this means: when uranium runs low, every reactor without a `[Balance
 
 **Ammo-only loadout**: leave reactors and gas at `0`, set `weaponAmmoFillPercent=100`, and use `[Balance=N]` on a few key turrets to reserve specific magazine counts.
 
-**Mixed combat ship**: `reactorUraniumIngotsPer1000L=25`, `weaponAmmoFillPercent=100`, leave gas at `0` if the ship has no O₂/H₂ system.
+**Mixed combat ship**: `reactorUraniumIngotsPer1000L=10`, `weaponAmmoFillPercent=100`, leave gas at `0` if the ship has no O₂/H₂ system.
 
 **Static base with farms**: `gasIceFillPercent=50` keeps gas generators bubbling without monopolizing all the ice.

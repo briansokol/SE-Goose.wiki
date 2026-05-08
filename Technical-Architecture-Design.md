@@ -254,7 +254,7 @@ Examples that route ingots to a container: `Cargo Ingots`, `Ingots Bin`, `Forwar
   maxActionLogEntries=48
   maxWarningEntries=32
   Override.MyObjectBuilder_Component/SteelPlate=Misc
-  reactorUraniumIngotsPer1000L=0  ; uranium ingots per 1000L of reactor volume; 0 disables; suggested 25; <1000L floors to 10
+  reactorUraniumIngotsPer1000L=0  ; uranium ingots per 1000L of reactor volume; 0 disables; suggested 10; (floor(volumeL/1000)+1) buckets
   gasIceFillPercent=0             ; 0-100, percent of each gas/irrigation block's inventory volume
   weaponAmmoFillPercent=0         ; 0-100, percent of each weapon's inventory volume
   enableSameRoleBalancing=false   ; redistribute items across same-role non-Stock containers
@@ -452,7 +452,7 @@ The fuel item types are hardcoded for v1. Reactors use an ingots-per-1000L targe
 
 | Class | Item type | PB key | Target semantics | Default |
 |---|---|---|---|---|
-| Reactor | `Ingot/Uranium` | `reactorUraniumIngotsPer1000L` | Uranium ingots per 1000L of inventory volume; reactors with <1000L are floored to 10 ingots when the feature is active | `0` |
+| Reactor | `Ingot/Uranium` | `reactorUraniumIngotsPer1000L` | Uranium ingots per 1000L of inventory volume; target = `(floor(volumeL / 1000) + 1) × ratio` (first 1000L earns one bucket, each additional 1000L adds another) | `0` |
 | Gas | `Ore/Ice` | `gasIceFillPercent` | Volume-percent target (0–100) — fill each gas / irrigation block to this fraction of its volume capacity with Ice | `0` |
 | Weapon | any accepted `AmmoMagazine/*` subtype | `weaponAmmoFillPercent` | Volume-percent target (0–100) — fill each weapon to this fraction of its inventory volume | `0` |
 
@@ -503,7 +503,7 @@ The probing approach intentionally avoids a vanilla-interface whitelist. Modded 
 
 **Percent-of-volume path (untagged gas / weapon blocks).** Compute `targetVolume = ComputeFillTargetVolume(inv.MaxVolume, classPercent) * factor`, where `factor` is the proportional-fill factor from §13.4. Then bulk-pull from any source until `inv.CurrentVolume >= targetVolume`, or bulk-push back to category-tagged routes when over target. Both directions use a probe-then-bulk pattern (measure per-unit volume on the first transfer, cache it, then compute the remaining headroom in units and pass that as the `TryMove` `maxAmount`) so a small-unit fill (e.g. Ice at ~0.00037 m^3/unit) doesn't loop tens of thousands of times against the 50K instruction budget.
 
-**Reactor ingots-per-1000L path (untagged reactors).** Compute `natural = ComputeReactorIngotTarget(inv.MaxVolume, ingotsPer1000L)`, then `scaled = round(natural × factor, MidpointRounding.AwayFromZero)` where `factor` is the proportional-fill factor from §13.4. If `scaled > 0`, dispatch through `BalanceConsumerByCount` (the same code path used by `[Balance=N]` tagged blocks), so reactor pulls and pushes are by ingot count rather than by volume. The 10-ingot floor for reactors with less than 1000L of inventory volume lives inside `ComputeReactorIngotTarget`.
+**Reactor ingots-per-1000L path (untagged reactors).** Compute `natural = ComputeReactorIngotTarget(inv.MaxVolume, ingotsPer1000L)`, then `scaled = round(natural × factor, MidpointRounding.AwayFromZero)` where `factor` is the proportional-fill factor from §13.4. If `scaled > 0`, dispatch through `BalanceConsumerByCount` (the same code path used by `[Balance=N]` tagged blocks), so reactor pulls and pushes are by ingot count rather than by volume. `ComputeReactorIngotTarget` computes the natural target as `(floor(volumeL / 1000) + 1) × ingotsPer1000L`; the first 1000L of inventory volume earns one full bucket and there is no special small-reactor floor (a 500L reactor wants `1 × ratio` ingots; a 1500L reactor wants `2 × ratio`).
 
 When no category route exists for an excess push, log `balancer:no-route:<Category>` once and leave the excess. Each sub-pass yields on `BudgetExceeded()` per block and `ChunkBoundary` every five blocks; the inner bulk helpers also call `BudgetExceeded()` and bail early as a defensive net.
 
@@ -511,7 +511,7 @@ When no category route exists for an excess push, log `balancer:no-route:<Catego
 
 When total supply of an item is less than the sum of natural targets across blocks of a kind, the balancer scales every untagged block's target by the same factor (rather than filling some blocks fully and starving the rest in iteration order).
 
-For reactors, demand volume is summed in **ingot units**: each untagged reactor contributes `ComputeReactorIngotTarget(inv.MaxVolume, ingotsPer1000L) × volPerUnit` to `untaggedDemandVolume`. Tagged reactors contribute `BalanceTagCount × volPerUnit` to `taggedReservedVolume`. A grid with 200 uranium ingots, three untagged reactors whose natural targets sum to 500 ingots, and one `[Balance=100]` reactor sees `factor = (200 × volPerUnit − 100 × volPerUnit) / (500 × volPerUnit) = 0.2`, so each untagged reactor's effective target is its natural target × 0.2 (rounded).
+For reactors, demand volume is summed in **ingot units**: each untagged reactor contributes `ComputeReactorIngotTarget(inv.MaxVolume, ingotsPer1000L) × volPerUnit` to `untaggedDemandVolume`. Tagged reactors contribute `BalanceTagCount × volPerUnit` to `taggedReservedVolume`. A grid with 200 uranium ingots, three untagged reactors whose natural targets sum to 500 ingots, and one `[Balance=100]` reactor sees `factor = (200 × volPerUnit − 100 × volPerUnit) / (500 × volPerUnit) = 0.2`, so each untagged reactor's effective target is its natural target × 0.2 (rounded half-away-from-zero).
 
 For gas, demand volume is computed as `MaxVolume × (classPercent / 100f)` per untagged block (unchanged). For weapons, demand is the same percent-of-volume formula and indivisible-magazine effects apply (also unchanged).
 
