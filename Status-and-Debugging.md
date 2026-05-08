@@ -10,7 +10,7 @@ Instr: 4521/50000
 LastRunMs: 0.42
 Last: cmd: rescan | sort: pulled 12 SteelPlate -> Crate
 Warnings(2):
-  balancer:bad-percent:reactorUraniumFillPercent
+  balancer:bad-ratio:reactorUraniumIngotsPer1000L
   nametag:parse:Welder Crate [Stock] [bad/tag:foo]:bad/tag:foo
 ```
 
@@ -58,7 +58,9 @@ Each warning Goose emits has a stable **key** so the same warning is only counte
 | Key shape | Meaning |
 | --- | --- |
 | `[Goose] CustomData parse failed: …` | The PB's `[Goose]` section is not valid INI. Goose continues with the previous values. |
-| `balancer:bad-percent:<key>` | A fill-percent value was outside `0..100`. Goose clamped it; fix the value to dismiss. |
+| `balancer:bad-percent:<key>` | A fill-percent value (`gasIceFillPercent` / `weaponAmmoFillPercent`) was outside `0..100`. Goose clamped it; fix the value to dismiss. |
+| `balancer:bad-ratio:reactorUraniumIngotsPer1000L` | A negative reactor ingots-per-1000L value was clamped to `0`. Fix the value to dismiss. |
+| `balancer:deprecated:reactorUraniumFillPercent` | The old `reactorUraniumFillPercent` key was found in CustomData. It is ignored; replace it with `reactorUraniumIngotsPer1000L` (suggested `25`) to dismiss. |
 | `[Goose] Unknown category '<x>' for override <key>` | An `Override.<TypeId>=<bad-name>` value isn't a valid category. |
 | `nametag:parse:<block>:<token>` | A bracketed `Type/Subtype:value` token in a stock container's name didn't parse. The token is shown verbatim. |
 

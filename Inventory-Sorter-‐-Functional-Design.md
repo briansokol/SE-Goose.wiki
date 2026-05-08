@@ -41,9 +41,9 @@ This document details out a wishlist of features for a Space Engineers Inventory
 ## Optional Functionaling
 - **Autofilling Bottles not at 100% before sorting to `[Tools]` or `[Bottles]`**
 - **Implemented in v1 (opt-in via PB CustomData)** — see [Container Balancing](Technical-Architecture-Design#13-container-balancing) on the Architecture page for the full spec.
-    - All three classes use a percent-of-inventory-volume target in PB CustomData; the script live-merges the keys (default `0`) into `[Goose]` on first parse so they appear with commented hints automatically.
+    - Reactors use an ingots-per-1000L target; gas and weapon classes use a percent-of-inventory-volume target. The script live-merges the keys (default `0`) into `[Goose]` on first parse so they appear with commented hints automatically.
     - Reactor Handling
-        - `reactorUraniumFillPercent=P` (0–100) fills each reactor's inventory to P% of its volume capacity with Uranium. `0` (default) disables.
+        - `reactorUraniumIngotsPer1000L=R` fills each reactor with `round(volumeL / 1000) × R` uranium ingots, with a 10-ingot floor for reactors below 1000L. `0` (default) disables; suggested `25`. The deprecated `reactorUraniumFillPercent` key is ignored and emits a one-shot deprecation warning.
         - Detection is by item-acceptance probing — modded reactors that accept `Ingot/Uranium` are picked up automatically.
     - Weapon Handling
         - `weaponAmmoFillPercent=P` (0–100) fills each weapon's inventory to P% of its volume capacity using any ammo magazine the weapon accepts. `0` (default) disables.
