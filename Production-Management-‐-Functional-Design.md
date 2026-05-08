@@ -1,7 +1,3 @@
-# Production Management — Functional Design (V2)
-
-> **Status:** Design — not yet implemented. Companion to [Inventory Sorter ‐ Functional Design](Inventory-Sorter-%E2%80%90-Functional-Design) (V1). Algorithmic detail and dispatcher wiring live in [Technical Architecture Design](Technical-Architecture-Design).
-
 ## 1. Overview
 
 V2 introduces two new managed subsystems on top of the V1 sorter:
