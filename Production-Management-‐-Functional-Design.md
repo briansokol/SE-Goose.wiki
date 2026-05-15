@@ -9,6 +9,8 @@ The two subsystems are coupled: an autocraft entry that lacks the required ingot
 
 V2 is purely additive — V1 stock containers, balancers, federation, scope, and same-role tier balancing all behave unchanged. Production blocks were already discovered in V1; V2 wires up their input side and queue control.
 
+> **Implementation status:** the autocrafting half is shipping first (see PRs against `feat/autocraft-blueprint-resolver` and `feat/autocraft-engine`); refinery management and the demand cascade are still on the roadmap and remain documented below as designed.
+
 ## 2. Similar Functionality (Prior Art)
 
 The build-list-on-LCD pattern is directly inspired by community scripts such as Isy's Inventory Manager and Whip's Auto Crafting Script, which use a designated LCD whose `CustomData` holds an item dictionary doubling as both config and status board. We adopt that interaction model: one block to read, one block to edit, no separate config UI.
@@ -27,21 +29,32 @@ The build-list-on-LCD pattern is directly inspired by community scripts such as 
 
 ### 4.1 `[GCraft]` LCD CustomData Format
 
+The LCD's CustomData has two sections. The `[Goose]` section holds the user-managed quota dictionary; the auto-generated `[GCraftBlueprints]` section persists resolved blueprint mappings so they survive a programmable block swap.
+
 ```
-SteelPlate=5000
-InteriorPlate=2000
-Construction=10000L
-# MotorComponent=500
-LargeTube=200
+[Goose]
+Component/SteelPlate=5000
+Component/InteriorPlate=2000
+Component/Construction=10000L
+; Component/MotorComponent=500
+Component/LargeTube=200
+
+[GCraftBlueprints]
+; Auto-generated. User-typed entries here win on conflict.
+; Format: <Type>/<Subtype>=<MyDefinitionId>
+Component/Construction=MyObjectBuilder_BlueprintDefinition/ConstructionComponent
+Component/SteelPlate=MyObjectBuilder_BlueprintDefinition/SteelPlate
 ```
 
 | Form | Mode | Behavior |
 |---|---|---|
-| `Item=N` | Minimum | Craft until grid total ≥ N. No upper bound. Surplus is allowed. |
+| `Item=N` or `Item=NM` | Minimum (default) | Craft until grid total ≥ N. No upper bound. Surplus is allowed. |
 | `Item=NL` | Limiter | Cap grid total at N. Disassemble surplus over N. |
-| `# Item=N` | Disabled | Line is parsed but ignored. Lets users keep targets noted but unmanaged. |
+| `; Item=N` | Disabled | Line is parsed but ignored. Lets users keep targets noted but unmanaged. |
 
-`Item` resolves against the same name catalog used by V1 sort categories. Unknown identifiers produce a deduped warning on the `[GError]` LCD; the line is skipped.
+`Item` is the fully-qualified catalog key (`Type/Subtype`, e.g. `Component/SteelPlate`) — the same form used by V1 stock container quotas. Unknown identifiers produce a deduped warning via the existing `_warnings` channel; the line is skipped. A dedicated `[GError]` LCD destination is still on the roadmap.
+
+User-typed lines in the `[GCraftBlueprints]` section override anything the resolver would auto-fill for that key and are preserved verbatim by the live-merge writer.
 
 ### 4.2 Auto-seed on First Initialization
 
@@ -51,7 +64,7 @@ The first time the script sees an `[GCraft]` LCD whose CustomData is empty (or c
 
 The script directly controls every non-`[Ignore]` assembler's queue. SE's `CooperativeMode` is **not used** — it only assists with assembly, leaving disassembly serial on a single block, which makes it unsuitable for a system that needs both directions in parallel. Every managed assembler has `CooperativeMode = false` set explicitly so a manually-flipped block doesn't drift back into shared behavior.
 
-Pool membership is recomputed each rescan: the set of all assemblers in scope, minus those tagged `[Ignore]`. Order within the pool is stable across ticks (sorted by block name) so round-robin assignment doesn't churn.
+Pool membership is recomputed each rescan: the set of all assemblers in scope, minus those tagged `[Ignore]`. Order within the pool is stable across ticks — assemblers are sorted by `EntityId` so renaming a block doesn't shuffle queue assignments and the round-robin distributor is idempotent.
 
 ### 4.4 Quota Engine
 
@@ -75,13 +88,14 @@ The engine is idempotent: running it twice with no inventory change produces the
 
 ### 4.5 Blueprint Resolution
 
-PB API does not expose `MyBlueprintDefinitionBase` for direct construction. Resolution strategy (full detail in implementation spec):
+`MyDefinitionId.TryParse(string, out MyDefinitionId)` and `IMyAssembler.CanUseBlueprint(MyDefinitionId)` **are** in the PB allowlist, so the resolver runs a strict chain for each catalog key. First match wins and is cached in the in-memory blueprint map; the cache is then persisted through the `[GCraftBlueprints]` section on every live-merge.
 
-- **Primary:** cache blueprint references seen in any assembler's `GetQueue()` over the lifetime of the script. The cache is keyed by `MyDefinitionId` and shared across the whole pool, so any assembler that has ever processed an item teaches the cache for the rest.
-- **Bootstrap:** to seed the cache, the user can manually queue one of each item they want managed. The script captures the blueprint reference on the next tick and the manual queue is then reconciled away by the engine.
-- **Future:** investigate whether `MyDefinitionId.TryParse` + a hidden lookup path can resolve blueprints without manual seeding.
+1. **Cache / persisted map.** Hit on the previous tick or restored from the LCD's `[GCraftBlueprints]` section.
+2. **Curated mismatch map.** A small static dictionary covering the vanilla items whose blueprint subtype is *not* a 1:1 match of the item subtype — `Construction → ConstructionComponent`, `Computer → ComputerComponent`, `Detector → DetectorComponent`, `Explosives → ExplosivesComponent`, `Girder → GirderComponent`, `Medical → MedicalComponent`, `Motor → MotorComponent`, `RadioCommunication → RadioCommunicationComponent`, `Reactor → ReactorComponent`, `Thrust → ThrustComponent`. Each candidate is validated via `CanUseBlueprint` against any assembler in the pool.
+3. **Auto-probe.** Build the candidate `MyObjectBuilder_BlueprintDefinition/<Subtype>` and, as a safety net, `<Subtype>Component`. Vanilla items not in the curated map (most ammo, plates, glass, tubes, etc.) and modded items whose blueprint subtype matches the item subtype resolve here without any user action.
+4. **Learning (passive observation).** Items still unresolved are flagged `Blocked: NeedsLearn`. Each tick the engine snapshots every managed assembler's `GetQueue()`; when the user queues one of the item manually, the engine records the captured blueprint into the map and the warning clears.
 
-Items whose blueprint cannot be resolved produce a deduped `[GError]` warning and are skipped (not counted as queued). The `[GCraft]` LCD shows `Status: NoBlueprint` for those rows.
+Items whose blueprint cannot be resolved produce a deduped warning via `LogWarningOnce` and are skipped (not counted as queued). The `[GCraft]` LCD shows `Blocked: NeedsLearn` for those rows.
 
 ### 4.6 Sourcing Inputs
 
@@ -155,19 +169,19 @@ The same LCD that holds the dictionary renders status. Layout:
 ```
 === Goose Autocraft ===
 Pool: 6 assemblers (4 Assemble / 2 Disassemble)
-Queued: 12 items  ETA: 4m 18s
 
 ITEM                TARGET   ACTUAL   STATUS
-SteelPlate          5000     3210     Crafting on Assembler 1 (1240 queued)
+SteelPlate          5000     3210     Crafting (1240 queued)
 InteriorPlate       2000     2105     OK
-Construction        10000L   12300    Disassembling on Assembler 5 (2300 queued)
-LargeTube           200      0        Blocked: NoBlueprint
-
-=== Refinery Queue Override ===
-[Refinery 2]: priority=Iron Ore (cascade: SteelPlate)
+Construction        10000L   12300    Disassembling (2300 queued)
+LargeTube           200      0        Blocked: NeedsLearn
 ```
 
-If the LCD is too small, the table truncates and a marker row indicates omission. Multi-surface LCDs follow the existing V1 surface-role convention (`surface.0 = GCraft`, `surface.1 = Log`, etc.).
+Status values: `OK`, `Crafting`, `Disassembling`, `Blocked: NeedsLearn` (resolver failed; queue the item manually so observation can capture the blueprint), `Blocked: NoAssembler` (pool is empty), `Disabled` (`enableAutocraft=false`).
+
+ETA / aggregate queued counts are deferred — `MyBlueprintDefinitionBase.BaseProductionTime` is not reliably in the PB allowlist. The header line and per-row "queued" counter use the engine's own per-tick tally instead.
+
+If the LCD is too small, the table truncates by surface clip; multi-surface LCDs render to surface 0 only in v1 (multi-surface routing — e.g. `surface.0 = GCraft`, `surface.1 = Log` — is deferred along with the refinery override panel).
 
 ## 7. Tag & Config Summary (Additions Over V1)
 
@@ -182,23 +196,29 @@ V1 tags (`[Stock]`, `[Locked]`, `[Ignore]`, `[NoBalance]`, `[P:NN]`, `[Federate]
 
 ### `[Goose]` INI keys
 
-| Key | Default | Purpose |
-|---|---|---|
-| `enableAutocraft` | `true` | Master switch for the autocraft engine |
-| `enableRefineryManagement` | `true` | Master switch for refinery feed + cascade |
-| `refineryInputFillPercent` | `50` | Target % of refinery input volume to keep filled |
-| `orePriority` | `Uranium,Platinum,Gold,Silver,Magnesium,Cobalt,Nickel,Iron,Silicon,Stone` | Ore feed order for idle refineries |
-| `autocraftMaxQueueDepth` | `100` | Per-assembler cap on queued units of a single item type (overflow spills to the next round-robin assembler) |
+| Key | Default | Status | Purpose |
+|---|---|---|---|
+| `enableAutocraft` | `true` | shipped | Master switch for the autocraft engine |
+| `autocraftMaxQueueDepth` | `100` | shipped | Per-assembler cap on queued units of a single item type (overflow spills to the next round-robin assembler); clamped 1–100000 |
+| `enableRefineryManagement` | `true` | deferred | Master switch for refinery feed + cascade |
+| `refineryInputFillPercent` | `50` | deferred | Target % of refinery input volume to keep filled |
+| `orePriority` | `Uranium,Platinum,Gold,Silver,Magnesium,Cobalt,Nickel,Iron,Silicon,Stone` | deferred | Ore feed order for idle refineries |
 
 ## 8. Dispatcher Integration
 
-Algorithmic detail belongs in the [Technical Architecture Design](Technical-Architecture-Design#cycle-management). Functionally, V2 introduces five new steps inserted after V1's `StepBalanceConsumers`:
+Algorithmic detail belongs in the [Technical Architecture Design](Technical-Architecture-Design#cycle-management). Functionally, V2 introduces new steps inserted after V1's `StepBalanceSameRoleContainers`.
 
-1. `StepFeedRefineries` — push ore into refinery inputs by role
-2. `StepUpdateRefineryQueues` — apply priority + cascade overrides
-3. `StepUpdateAutocraftConfig` — parse `[GCraft]` LCD CustomData (only on dirty)
-4. `StepRunAutocraftEngine` — diff targets vs actuals, allocate the assembler pool between Assemble and Disassemble, distribute work round-robin by item type, reconcile each assembler's queue
-5. `StepRenderGCraftLCD` — rebuild the status display
+**Shipping with the autocraft PR:**
+
+1. `StepDiscoverGCraftLCD` — locate the `[GCraft]`-tagged text panel within scope (first match wins; subsequent duplicates produce a one-shot warning).
+2. `StepUpdateAutocraftCfg` — parse the LCD's CustomData on dirty (`[Goose]` quotas + `[GCraftBlueprints]` user overrides).
+3. `StepRunAutocraftEngine` — diff targets vs actuals, allocate the assembler pool between Assemble and Disassemble, distribute work round-robin by item type, reconcile each assembler's queue, and observe queues for passive learning.
+4. `StepRenderGCraftLCD` — live-merge the LCD CustomData (write-on-diff) and render the status surface.
+
+**Deferred along with refinery management:**
+
+- `StepFeedRefineries` — push ore into refinery inputs by role.
+- `StepUpdateRefineryQueues` — apply priority + cascade overrides.
 
 All steps respect the existing `BudgetExceeded()` / `YieldReason` contract; partial work resumes next tick.
 
@@ -216,22 +236,25 @@ All steps respect the existing `BudgetExceeded()` / `YieldReason` contract; part
 
 ## 10. V2 Scope vs Future
 
-**In V2:**
+**Shipping (autocraft half):**
 
 - `[GCraft]` LCD: dictionary parsing, auto-seed, live-merge, status render
-- Direct queue control across the full assembler pool (no SE cooperative mode)
-- Round-robin work distribution grouped by item type, per-tick proportional Assemble/Disassemble mode allocation
-- Disassembly via `L`-suffix
+- `[GCraftBlueprints]` section: persisted resolver map with user-override precedence
+- Curated mismatch map + auto-probe blueprint resolution; learning falls back to passive `GetQueue()` observation
+- Direct queue control across the full assembler pool (no SE cooperative mode); `MyAssemblerMode.Assembly` / `Disassembly` mode flips
+- Round-robin work distribution grouped by item type, per-tick proportional Assemble/Disassemble allocation, stable EntityId ordering for idempotency
+- Disassembly via `L`-suffix quotas
+- `enableAutocraft` and `autocraftMaxQueueDepth` INI keys (per §7)
+
+**Deferred (refinery half + nice-to-haves):**
+
 - Refinery input feeding with `[Refine:X]` role tags
 - Ore priority order (configurable)
 - Demand cascade from autocraft → refinery queue
-- INI keys per §7
-
-**Deferred to V3+:**
-
+- `[GError]` LCD destination (warnings still flow through the existing `_warnings` channel)
 - Build-list / one-off project queueing (`craft 10 Reactor` argument)
 - Per-category assembler tagging (e.g. `[Craft:Components]` to dedicate specific assemblers to a category instead of round-robin)
 - Per-queue-item ETA aggregation across the full queue
 - `[GIngotPlan]` preview LCD (forecasted ingot production rate)
-- Auto-blueprint discovery without manual seed
+- Multi-surface routing on the `[GCraft]` LCD
 - Cross-grid production over wireless / antennas
