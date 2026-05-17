@@ -36,8 +36,9 @@ The LCD's CustomData has two sections. The `[Goose]` section holds the user-mana
 Component/SteelPlate=5000
 Component/InteriorPlate=2000
 Component/Construction=10000L
-; Component/MotorComponent=500
+Component/MotorComponent=x
 Component/LargeTube=200
+Component/Computer=x
 
 [GCraftBlueprints]
 ; Auto-generated. User-typed entries here win on conflict.
@@ -50,15 +51,17 @@ Component/SteelPlate=MyObjectBuilder_BlueprintDefinition/SteelPlate
 |---|---|---|
 | `Item=N` or `Item=NM` | Minimum (default) | Craft until grid total ≥ N. No upper bound. Surplus is allowed. |
 | `Item=NL` | Limiter | Cap grid total at N. Disassemble surplus over N. |
-| `; Item=N` | Disabled | Line is parsed but ignored. Lets users keep targets noted but unmanaged. |
+| `Item=x` (or `X`) | Ignore | Default value for every catalog item. Line is kept in the dictionary but the item is unmanaged. Replace `x` with a count to start managing. |
 
-`Item` is the fully-qualified catalog key (`Type/Subtype`, e.g. `Component/SteelPlate`) — the same form used by V1 stock container quotas. Unknown identifiers produce a deduped warning via the existing `_warnings` channel; the line is skipped. A dedicated `[GError]` LCD destination is still on the roadmap.
+Every catalog item is rendered as an **active** line. The default value is the literal `x`, meaning "ignore this item." To start managing an item, replace `x` with a count (`5000`, `10000L`, `200M`). To stop managing it again, set the value back to `x`. The dictionary is always the source of truth — there are no commented-out hint lines for items.
+
+`Item` is the fully-qualified catalog key (`Type/Subtype`, e.g. `Component/SteelPlate`) — the same form used by V1 stock container quotas. Unknown identifiers (and malformed values that aren't `x`, a count, or `count[L|M]`) produce a deduped warning via the existing `_warnings` channel; the line is skipped. A dedicated `[GError]` LCD destination is still on the roadmap.
 
 User-typed lines in the `[GCraftBlueprints]` section override anything the resolver would auto-fill for that key and are preserved verbatim by the live-merge writer.
 
 ### 4.2 Auto-seed on First Initialization
 
-The first time the script sees an `[GCraft]` LCD whose CustomData is empty (or contains only the `[Goose]` header with no items), it populates the dictionary with **every component-class item currently present on the managed grid**, each set to its current count, all uncommented in `Minimum` mode. The user then prunes/tunes the list. This mirrors the live-merge philosophy already used for Stock container CustomData (preserves user edits, appends new items as the catalog grows; only writes on diff).
+The first time the script sees a `[GCraft]` LCD with empty CustomData (or a `[Goose]` section that has no items yet), the live-merge writer renders every known catalog item as `key=x`. There is no separate "starter count" pass — the user activates management by editing values from `x` to a real count. As the catalog grows (new items appear on the grid, modded items get discovered), additional lines are appended in alphabetical order, each defaulting to `x`. Existing active quota lines are preserved verbatim; only the on-disk text is rewritten when the merged content actually differs from what the LCD already shows.
 
 ### 4.3 Assembler Pool Management
 
