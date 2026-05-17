@@ -35,7 +35,7 @@ The LCD's CustomData has two sections. The `[Goose]` section holds the user-mana
 [Goose]
 Component/SteelPlate=5000
 Component/InteriorPlate=2000
-Component/Construction=10000L
+Component/Construction=10000E
 Component/MotorComponent=x
 Component/LargeTube=200
 Component/Computer=x
@@ -49,13 +49,15 @@ Component/SteelPlate=MyObjectBuilder_BlueprintDefinition/SteelPlate
 
 | Form | Mode | Behavior |
 |---|---|---|
-| `Item=N` or `Item=NM` | Minimum (default) | Craft until grid total ≥ N. No upper bound. Surplus is allowed. |
-| `Item=NL` | Limiter | Cap grid total at N. Disassemble surplus over N. |
+| `Item=N` | Minimum (default, no suffix) | Craft until grid total ≥ N. No upper bound. Surplus is allowed. |
+| `Item=NE` (or `Ne`) | Exact | Hold grid total at exactly N — craft when below, disassemble when above. Bidirectional. |
 | `Item=x` (or `X`) | Ignore | Default value for every catalog item. Line is kept in the dictionary but the item is unmanaged. Replace `x` with a count to start managing. |
 
-Every catalog item is rendered as an **active** line. The default value is the literal `x`, meaning "ignore this item." To start managing an item, replace `x` with a count (`5000`, `10000L`, `200M`). To stop managing it again, set the value back to `x`. The dictionary is always the source of truth — there are no commented-out hint lines for items.
+The legacy `L` suffix from earlier versions (where it meant "Limiter — disassemble surplus only") is still accepted as a silent alias for `E` and now behaves bidirectionally. Old configs continue to load without errors; on the next live-merge they're preserved verbatim. The earlier `M` suffix has been removed — the bare integer is the Minimum form.
 
-`Item` is the fully-qualified catalog key (`Type/Subtype`, e.g. `Component/SteelPlate`) — the same form used by V1 stock container quotas. Unknown identifiers (and malformed values that aren't `x`, a count, or `count[L|M]`) produce a deduped warning via the existing `_warnings` channel; the line is skipped. A dedicated `[GError]` LCD destination is still on the roadmap.
+Every catalog item is rendered as an **active** line. The default value is the literal `x`, meaning "ignore this item." To start managing an item, replace `x` with a count (`5000`, `10000E`). To stop managing it again, set the value back to `x`. The dictionary is always the source of truth — there are no commented-out hint lines for items.
+
+`Item` is the fully-qualified catalog key (`Type/Subtype`, e.g. `Component/SteelPlate`) — the same form used by V1 stock container quotas. Unknown identifiers (and malformed values that aren't `x`, a count, or `count[E]`) produce a deduped warning via the existing `_warnings` channel; the line is skipped. A dedicated `[GError]` LCD destination is still on the roadmap.
 
 User-typed lines in the `[GCraftBlueprints]` section override anything the resolver would auto-fill for that key and are preserved verbatim by the live-merge writer.
 
@@ -74,7 +76,7 @@ Pool membership is recomputed each rescan: the set of all assemblers in scope, m
 Each engine tick (subject to dispatcher budget):
 
 1. **Read totals.** Pull current grid totals for every managed item from the V1 catalog.
-2. **Compute deltas.** For each `Item=N` (Minimum) entry where `actual < N`, record a deficit of `N − actual`. For each `Item=NL` (Limiter) entry where `actual > N`, record a surplus of `actual − N`.
+2. **Compute deltas.** For each `Item=N` (Minimum) entry where `actual < N`, record a deficit of `N − actual`. For each `Item=NE` (Exact) entry: if `actual < N`, record a deficit of `N − actual` (assemble side); if `actual > N`, record a surplus of `actual − N` (disassemble side). Items at `actual == N` are status `OK` regardless of mode.
 3. **Build work lists.** `assembleList` = deficits sorted by dependency priority (items needed as ingredients by other deficits go first). `disassembleList` = surpluses, no special ordering.
 4. **Mode-split the pool.** Let `A` = total units in `assembleList`, `D` = total units in `disassembleList`, `P` = pool size. Allocate:
    - If `D == 0`: all `P` assemblers in Assemble mode.
