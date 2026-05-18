@@ -2,14 +2,16 @@ Technical Architecture
 
 ## Purpose
 
-Goose is a Space Engineers Programmable Block script that manages inventory across connected cargo containers and production blocks on a grid. It sorts items into role-tagged containers, fills reactors and gas generators, feeds refineries, queues assembler crafts, and reports status on LCD surfaces. This document defines the **architecture** that supports those features. Per-subsystem feature specifications will be produced separately.
+Goose is a Space Engineers Programmable Block script that manages inventory across connected cargo containers and production blocks on a grid. It sorts items into role-tagged containers, fills reactors and gas generators, feeds refineries, and reports status on LCD surfaces. This document defines the **architecture** that supports those features. Per-subsystem feature specifications will be produced separately.
+
+> Scope note: Assembler queue management (autocrafting) is **out of scope** for Goose. That work lives in a separate, future script.
 
 ---
 
 ## 1. Architectural Principles
 
 - **Bounded per-tick work.** Any step must be able to pause and resume. No step is allowed to assume it runs to completion in a single tick.
-- **Rebuild the transient, persist the learned.** Block lists and inventory snapshots are cheap enough to reconstruct on a timer. Blueprint mappings and ore yields are not — those go to `Storage`.
+- **Rebuild the transient, persist the learned.** Block lists and inventory snapshots are cheap enough to reconstruct on a timer. Ore yields and similar learned data are not — those go to `Storage`.
 - **Wrap state, iterate primitives.** Blocks that carry per-block behavior or persistent state get wrapper classes; blocks that are operated on uniformly stay as raw SE interfaces in typed lists.
 - **Subsystems are partial-class files.** Each subsystem lives in its own `Program.Xxx.cs` partial so the entry-point file stays small and subsystem boundaries are visible in the file tree.
 - **MyIni everywhere for configuration.** PB and per-block config under `[Goose]`. Persistent learned data under `[Goose.Learned]` in `Storage`. No bespoke text formats.
@@ -85,10 +87,9 @@ Order is significant — later steps depend on state produced by earlier ones. E
 | 7 | Balance consumer blocks (Uranium fill, Ice fill, ammo fill) | Balancer | ✅ |
 | 8 | Balance same-role generic containers (opt-in via `enableSameRoleBalancing`) | Sorting | ✅ |
 | 9 | Feed refineries | Production | v2+ |
-| 10 | Update assembler queues | Production | v2+ |
-| 11 | Bottle refill (H₂ / O₂ via generators) | Production | v2+ |
-| 12 | Render displays | Display | v2+ |
-| 13 | Persist learned state if dirty | State | v2+ |
+| 10 | Bottle refill (H₂ / O₂ via generators) | Production | v2+ |
+| 11 | Render displays | Display | v2+ |
+| 12 | Persist learned state if dirty | State | v2+ |
 
 **v1 implements steps 0–8.** Step 8 is off by default; opt in via `enableSameRoleBalancing=true` in PB CustomData. Steps 9–13 are designed-for but not yet wired into the dispatcher. The dispatcher's `StepFor(int i)` switch maps 0–8 explicitly in v1 with a defensive no-op enumerator for any higher index; later versions will extend it. See §13 for the Container Balancing subsystem (steps 3, 7, and 8).
 
@@ -110,7 +111,7 @@ No "N consecutive errors → halt" behavior. Logging is enough; the user sees fa
 |---|---|---|---|
 | Transient | Block lists, inventory snapshots, per-cycle totals | Fields on `Program` (cleared & refilled) | Every cycle or every N cycles (see §3.2) |
 | Config | User toggles, quotas, tags | PB CustomData `[Goose]` section, per-block CustomData `[Goose]` section | On rescan or on explicit argument trigger |
-| Learned | Blueprint mappings, ore yield ratios | `Storage` under `[Goose.Learned]` | Written only when it changes |
+| Learned | Ore yield ratios | `Storage` under `[Goose.Learned]` | Written only when it changes |
 
 ### 3.2 Rescan policy
 
@@ -138,7 +139,6 @@ Parse failures do not abort the rescan — they log a warning for that specific 
 
 ```
 [Goose.Learned]
-blueprint.<ItemTypeId> = <BlueprintDefinitionId>
 oreyield.<OreTypeId>.<IngotTypeId> = <ratio>
 ```
 
@@ -155,8 +155,7 @@ Wrapper classes exist **only** for blocks that carry non-trivial per-block state
 | Wrapper | Wraps | Reason |
 |---|---|---|
 | `StockContainer` | `IMyTerminalBlock` with cargo inventory | Owns per-container quota list, priority, quota-template dirty state |
-| `ManagedAssembler` | `IMyAssembler` | Owns learning-mode state, observed-output buffer, blueprint candidate set |
-| `DisplaySurface` | `IMyTextSurface` | Owns role (status / log / autocraft / level / inventory), scroll cursor, last-draw hash |
+| `DisplaySurface` | `IMyTextSurface` | Owns role (status / log / level / inventory), scroll cursor, last-draw hash |
 | `ManagedRefinery` (v2, optional) | `IMyRefinery` | Only if/when ore-yield learning is implemented; until then, refineries are raw |
 
 Wrappers hold a reference to their underlying block and a small amount of cached-across-cycles state. They do **not** own the subsystem logic — a `StockContainer` doesn't know how to run a sort cycle; the sorting step reads from and writes to `StockContainer` instances.
@@ -171,7 +170,6 @@ List<IMyGasTank>            gasTanks;
 List<IMyShipConnector>      connectors;
 List<IMyMechanicalConnectionBlock> mechanicals;
 List<IMyRefinery>           refineries;          // until a wrapper is needed
-List<IMyAssembler>          rawAssemblers;       // input to wrapper rebuild
 List<IMyTextSurfaceProvider> surfaceProviders;   // input to DisplaySurface rebuild
 ```
 
@@ -179,7 +177,6 @@ Wrapper collections live alongside:
 
 ```csharp
 List<StockContainer>    stockContainers;
-List<ManagedAssembler>  assemblers;
 List<DisplaySurface>    displaySurfaces;
 ```
 
@@ -198,9 +195,9 @@ Program.Discovery.cs        // block scanning, categorization, rescan
 Program.Config.cs           // MyIni parsing, config object, argument dispatch
 Program.State.cs            // Storage persistence for learned data
 Program.Logging.cs          // action log ring buffer, warnings list
-Program.Blocks.cs           // wrapper classes (StockContainer, ManagedAssembler, DisplaySurface, ...)
+Program.Blocks.cs           // wrapper classes (StockContainer, DisplaySurface, ...)
 Program.Sorting.cs          // type-based sorting, stock-container quotas, balancing steps
-Program.Production.cs       // refinery / assembler / reactor / gas generator steps
+Program.Production.cs       // refinery / reactor / gas generator steps
 Program.Display.cs          // display rendering steps, sprite helpers
 ```
 
@@ -237,7 +234,7 @@ Examples that route ingots to a container: `Cargo Ingots`, `Ingots Bin`, `Forwar
 - `[Balance=N]` (consumer blocks only) — per-block override of the class target with a unit count, e.g. `Big Reactor [Balance=200]` fills exactly 200 Uranium ingots regardless of `reactorUraniumIngotsPer1000L`. Works on reactors, gas / irrigation blocks (Ice units), and weapons (total magazine count). Tagged blocks bypass the class enable check, so a `[Balance=N]`-tagged block runs even when its class target is 0.
 - `[Type/Subtype:Value]` (stock containers only) — inline per-item quota override, e.g. `[Ingot/Iron:100M]`. Mirrors CustomData quota grammar; takes precedence over CustomData on conflict. See §6.2.
 
-**Display surfaces (v2+):** `[GooseStatus]`, `[GooseLog]`, `[GooseAutocraft]`, `[GooseLevel]`, `[GooseInventory]`
+**Display surfaces (v2+):** `[GooseStatus]`, `[GooseLog]`, `[GooseLevel]`, `[GooseInventory]`
 
 **Multi-category containers** (e.g. `Cargo Ingots Ores`) are added to every matching category bucket — equal treatment, first-match-wins iteration order at routing time.
 
@@ -332,13 +329,12 @@ Architecture choices above are sized to support the following features across su
 - ✅ Type-based routing into role-tagged containers (11 categories)
 - ✅ Stock containers with per-item quotas (exact / minimum / limiter / All)
 - ✅ Exclusion of `[Ignore]` / `[Locked]` blocks
-- ✅ Drain production-block OUTPUT inventories into category routes (refinery / assembler input is left untouched in v1)
+- ✅ Drain production-block OUTPUT inventories into category routes (refinery input is left untouched in v1)
 - ✅ Same-role container balancing (opt-in via `enableSameRoleBalancing`; see §13.11)
 - v2+: Cross-connector sorting via `[ALLOW]` tags
 
 **Production**
 - Refinery auto-feed (ore → refinery inventories)
-- Assembler queue maintenance from autocraft quotas (assemble, disassemble, priority, hidden)
 - Bottle refill (H₂ / O₂) via generators or tanks
 
 **Container Balancing** (v1, see §13)
@@ -356,12 +352,10 @@ Architecture choices above are sized to support the following features across su
 **Display**
 - Status dashboard (inventory totals, warnings, spinner)
 - Action log with timestamps
-- Autocraft quota panel (interactive via CustomData)
 - Per-container fill-level panel
 - Per-container inventory listing panel
 
 **Learning**
-- Blueprint discovery (pattern-guess + observational learning on tagged assemblers)
 - Ore yield learning (optional; drives refinery prioritization)
 
 **Multi-grid**
@@ -387,7 +381,7 @@ Because SE programmable-block scripts cannot be unit-tested outside the game, ve
 
 ## 11. Out of Scope for This Document
 
-- Subsystem-internal algorithms (sorting order, refinery priority, assembler queue logic)
+- Subsystem-internal algorithms (sorting order, refinery priority)
 - Display visual design (layout, color palette, font metrics)
 - Exact command names and argument grammars
 - Tag and role taxonomy beyond the examples given
@@ -406,7 +400,7 @@ v1 runs on `Update10` only. The §2.1 note about a possible `Update1 + Update10`
 
 ### 12.2 Production-block draining
 
-`GetSortableInventory(IMyTerminalBlock)` returns `OutputInventory` for `IMyProductionBlock` (refineries, assemblers) and `GetInventory(0)` otherwise. v1 only drains the OUTPUT side. Auto-feeding refinery / assembler INPUT is a v2 feature and not implemented; sorting will not push items into a refinery's input queue.
+`GetSortableInventory(IMyTerminalBlock)` returns `OutputInventory` for `IMyProductionBlock` (refineries, assemblers) and `GetInventory(0)` otherwise. v1 only drains the OUTPUT side. Auto-feeding refinery INPUT is a v2 feature and not implemented; sorting will not push items into a refinery's input queue.
 
 ### 12.3 Cross-connector sorting
 
@@ -569,7 +563,7 @@ Captured here so future contributors don't re-litigate:
 - **Modded fuel / control items** beyond `Ingot/Uranium` and `Ore/Ice`. A modded thorium reactor is detected as a `Reactor` consumer (its inventory accepts Uranium and rejects SteelPlate), but only its Uranium slot is balanced; thorium passes through untouched.
 - **Per-item fine-grained class config** (e.g. `Ingot/Uranium=100` line under `[Goose]` to scope a class to a specific item subtype). Per-block overrides via `[Balance=N]` are supported (iter 2), but per-item-type class config is rejected — the three class-scalar percent keys plus the per-block tag are the full configuration surface.
 - **Round-robin distribution under scarcity.** v1 fills in iteration order — three untagged reactors at 80% fill on a grid with 250 Uranium total ends with the first two reactors fully fueled and the third partial, not all three at the same fraction.
-- **Refinery / assembler input feeding.** Wiki §9 already lists this as separate v2+ Production work.
+- **Refinery input feeding.** Wiki §9 already lists this as separate v2+ Production work.
 - **Cross-grid (connector) balancing.** Inherits the same-construct rule from `IsManaged`.
 
 ### 13.9 Files

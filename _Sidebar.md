@@ -11,4 +11,3 @@
 
 - [Technical Architecture Design](Technical-Architecture-Design)
 - [Inventory Sorter ‐ Functional Design](Inventory-Sorter-%E2%80%90-Functional-Design)
-- [Production Management ‐ Functional Design](Production-Management-%E2%80%90-Functional-Design)

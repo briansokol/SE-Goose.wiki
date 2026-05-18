@@ -60,8 +60,6 @@ This document details out a wishlist of features for a Space Engineers Inventory
     - Off by default. The script live-merges the key into `[Goose]` on first parse so it appears with a commented hint automatically.
 - **OFF by default (v2+)**
     - Refinery Handling
-    - Assembler Autocrafting
-    - Food Processor Autocrafting
     - Cross Connector sorting
 ## MOD Integration/Support 
 - Integration with ==**GSIM Integration**== https://steamcommunity.com/sharedfiles/filedetails/?id=3613336393 
@@ -81,9 +79,5 @@ Most of the control/options should be handled in ==Custom Data== of the LCD
     - Static Weapons & Turrets: *Toggle On/Off, controll ammounts for Large and Small grid.*
     - Refineries: Global Ore Priority so script knows what ores to keep in front of the refinery que.
         - *Each Refinery's ==Custom Data== can be used to determine which Ores are allowed int that refinery and what their priority is.*
-- Autocrafting Management `[GCraft]`
-    - required if autocrafting is enabled
-    - I really like how GOAT handles this feature.
-    - Separate LCDs for Assemblers and Food Processors maybe?
 - Category Management `[GCat]`
     - The idea here is how GOAT uses ==Custom Data== on the Programable Block to manage categories.  I REALLY like this feature of GOAT and it's where the *GSIM Integration* mod comes into play.
