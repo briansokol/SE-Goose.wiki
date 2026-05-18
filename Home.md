@@ -2,7 +2,7 @@
 
 Goose is a Space Engineers Programmable Block script for inventory management. It sorts loose items between cargo containers by category, keeps stock containers stocked to user-defined quotas, and tops up reactors, gas generators, and weapons with the right consumables. It auto-discovers everything on the same construct as the PB — no block group setup required.
 
-> Scope note: Goose handles sorting and balancing only. Production-side automation (assembler queues / autocrafting) lives in a separate, future script.
+> Scope: Goose handles inventory sorting and balancing only.
 
 ## User Guide
 
