@@ -1,6 +1,6 @@
-# SE-Goose
+# Goose & Crane
 
-SE-Goose is a pair of Space Engineers Programmable Block scripts that automate the inventory and production side of a grid. **Goose** sorts items between containers and tops up reactors, gas generators, and weapons. **Crane** is a companion script that drives assembler queues to user-defined quotas. Each script runs on its own PB and they can be used independently or together.
+Goose and Crane are a pair of Space Engineers Programmable Block scripts that automate inventory management and production. **Goose** sorts items between containers and tops up reactors, gas generators, and weapons. **Crane** is a companion script that drives assembler queues to user-defined quotas. Each script runs on its own PB and they can be used independently or together.
 
 ## Goose
 
