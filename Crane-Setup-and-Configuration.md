@@ -10,17 +10,21 @@ Crane is a companion script to [Goose](Goose-Setup-and-Configuration). It runs o
 
 The script begins discovering blocks on its first tick.
 
-## Block group
+## Scope and discovery
 
-Crane manages every block in a single named block group. The default group name is **`Crane`**; change it via the `groupName` key in CustomData (below).
+Crane auto-discovers the blocks it manages; there is no block group to configure. A block is in scope when it sits on a grid Crane considers part of its construct:
 
-The group must contain:
+- The Crane PB's own grid (`Me.CubeGrid`).
+- Any subgrid reachable by traversing rotors, hinges, or pistons. Tag a mechanical block `[NoSubgrid]` to stop traversal across it.
+- Any docked grid reachable through a connector on the PB's grid that carries the `[Federate]` tag. Federation is gated by the `enableConnectorFederation` config key (default `true`); set it to `false` to disable connector traversal entirely.
 
-- Every **assembler** you want Crane to manage. Tag assemblers with `[Ignore]`, `[Manual]`, or `[Locked]` to exclude them while leaving them in the group.
-- At least one **`[CCraft]` LCD**: the quota dictionary lives in this LCD's CustomData, and the live status display is written to its surface.
-- Optionally, one or more **`[CError]` LCDs**: Crane writes its deduplicated warning list to these.
+Within scope, Crane picks up:
 
-Blocks not in the configured group are invisible to Crane.
+- Every **assembler**. Tag an assembler with `[Ignore]`, `[Manual]`, or `[Locked]` to exclude it.
+- Every text-surface block tagged **`[CCraft]`**: the quota dictionary lives in this LCD's CustomData, and the live status display is written to its surface.
+- Every text-surface block tagged **`[CError]`**: Crane writes its deduplicated warning list to these.
+
+Blocks outside scope (a separate grid not federated via `[Federate]`, or a subgrid behind a `[NoSubgrid]` mechanical block) are invisible to Crane.
 
 ### Block tags
 
@@ -36,10 +40,10 @@ All script-level configuration lives in a single `[Crane]` section in the PB's C
 
 ```ini
 [Crane]
-; Block group Crane will manage. Add assemblers, [CCraft] LCDs, and [CError] LCDs to this group.
-groupName=Crane
 ; Master autocraft kill-switch.
 enableAutocraft=true
+; When true, [Federate]-tagged connectors on this grid admit the docked remote grid into Crane's management scope.
+enableConnectorFederation=true
 ; Maximum total queue depth Crane will maintain per (assembler, blueprint) pair.
 autocraftMaxQueueDepth=100
 ```
@@ -48,8 +52,8 @@ autocraftMaxQueueDepth=100
 
 | Key | Default | Notes |
 | --- | --- | --- |
-| `groupName` | `Crane` | Name of the block group Crane scans for managed blocks. |
 | `enableAutocraft` | `true` | Master autocraft kill-switch. When `false`, Crane stops queueing and unqueueing work but still discovers blocks and parses the dictionary. |
+| `enableConnectorFederation` | `true` | When `true`, `[Federate]`-tagged connectors on this PB's grid admit the docked remote grid into scope. Set `false` to confine Crane to this grid and its mechanical subgrids only. |
 | `autocraftMaxQueueDepth` | `100` | Maximum queue depth Crane will add per assembler/blueprint pair. |
 | `rescanIntervalTicks` | `600` | Ticks between automatic rescans of managed blocks. With `Update100` frequency, 600 ticks is roughly 10 seconds. The `rescan` command forces an immediate rescan. |
 | `budgetFraction` | `0.8` | Fraction of the PB instruction budget Crane may use per tick. Lower values smooth performance on busy grids; higher values let Crane finish each cycle sooner. |
@@ -57,7 +61,7 @@ autocraftMaxQueueDepth=100
 | `maxActionLogEntries` | `48` | Most-recent actions kept for the Echo display. |
 | `maxWarningEntries` | `32` | Distinct warnings remembered before old ones roll off. |
 
-Only `groupName`, `enableAutocraft`, and `autocraftMaxQueueDepth` are seeded automatically. The other keys are read with the defaults above if absent; add them to the `[Crane]` section to override.
+Only `enableAutocraft`, `enableConnectorFederation`, and `autocraftMaxQueueDepth` are seeded automatically. The other keys are read with the defaults above if absent; add them to the `[Crane]` section to override.
 
 ## Commands
 

@@ -22,7 +22,7 @@ Crane is purely additive relative to Goose. Goose continues to handle inventory 
 | Assembler queues & mode | - | Owns |
 | Block-tag taxonomy (`[Stock]`, `[Locked]`, `[Ignore]`, `[P:NN]`, `[Federate]`, etc.) | Defines | Honors |
 
-Each script has its own programmable block, its own configured block group, and its own `CustomData` config section (`[Goose]` for Goose, `[Crane]` for Crane). They do not communicate directly; coordination happens through shared SE inventories and shared on-block tag conventions.
+Each script has its own programmable block and its own `CustomData` config section (`[Goose]` for Goose, `[Crane]` for Crane). Neither uses a manually configured block group; both auto-discover the blocks they manage by building a scope from `Me.CubeGrid` plus mechanical subgrids and `[Federate]`-tagged docked grids. They do not communicate directly; coordination happens through shared SE inventories and shared on-block tag conventions.
 
 ## 2. Similar Functionality (Prior Art)
 
@@ -238,8 +238,8 @@ If the LCD is too small, the table truncates and a marker row indicates omission
 
 | Key | Default | Purpose |
 |---|---|---|
-| `groupName` | `Crane Blocks` | Block group Crane manages (assemblers, refineries, LCDs) |
 | `enableAutocraft` | `true` | Master switch for the autocraft engine |
+| `enableConnectorFederation` | `true` | When `true`, `[Federate]`-tagged connectors on this PB's grid admit the docked remote grid into Crane's scope |
 | `enableRefineryManagement` | `true` | Master switch for refinery feed + cascade |
 | `refineryInputFillPercent` | `50` | Target % of refinery input volume to keep filled |
 | `orePriority` | `Uranium,Platinum,Gold,Silver,Magnesium,Cobalt,Nickel,Iron,Silicon,Stone` | Ore feed order for idle refineries |

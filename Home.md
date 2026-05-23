@@ -10,6 +10,6 @@ Inventory management: sorts loose items between cargo containers by category, ke
 
 ## Crane
 
-Autocrafting: drives every assembler in a configured block group from a quota dictionary you maintain on an LCD. Crane fills deficits, disassembles surpluses (in Exact mode), and splits the assembler pool when both kinds of work are queued. Refinery management is planned for a future release.
+Autocrafting: drives every assembler on the Crane PB's construct from a quota dictionary you maintain on an LCD. Crane fills deficits, disassembles surpluses (in Exact mode), and splits the assembler pool when both kinds of work are queued. Auto-discovers assemblers and `[CCraft]`/`[CError]` LCDs on the same construct as the PB (subgrids included; docked grids included when a connector is tagged `[Federate]`); no block group setup required. Refinery management is planned for a future release.
 
 [**Crane User Guide →**](Crane-Setup-and-Configuration)
