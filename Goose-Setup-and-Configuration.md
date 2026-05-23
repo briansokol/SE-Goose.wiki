@@ -92,11 +92,11 @@ enableSameRoleBalancing=false
 | `maxActionLogEntries` | `48` | Most-recent actions kept for the Echo display. |
 | `maxWarningEntries` | `32` | Distinct warnings remembered before old ones roll off. |
 | `enableConnectorFederation` | `true` | Master kill-switch for connector federation. When `false`, all `[Federate]`-tagged connectors are ignored. |
-| `reactorUraniumIngotsPer1000L` | `0` (off) | Uranium ingots per 1000L of each reactor's inventory volume. Suggested `10`. The first 1000L of volume earns one full bucket of `ratio` ingots; each additional 1000L adds another bucket. Negative clamped to 0. See [Consumer Balancing](Consumer-Balancing). |
-| `gasIceFillPercent` | `0` (off) | See [Consumer Balancing](Consumer-Balancing). 0–100. |
-| `weaponAmmoFillPercent` | `0` (off) | See [Consumer Balancing](Consumer-Balancing). 0–100. |
+| `reactorUraniumIngotsPer1000L` | `0` (off) | Uranium ingots per 1000L of each reactor's inventory volume. Suggested `10`. The first 1000L of volume earns one full bucket of `ratio` ingots; each additional 1000L adds another bucket. Negative clamped to 0. See [Consumer Balancing](Goose-Consumer-Balancing). |
+| `gasIceFillPercent` | `0` (off) | See [Consumer Balancing](Goose-Consumer-Balancing). 0–100. |
+| `weaponAmmoFillPercent` | `0` (off) | See [Consumer Balancing](Goose-Consumer-Balancing). 0–100. |
 | `enableSameRoleBalancing` | `false` | When `true`, redistributes items across non-Stock containers sharing a category tag so each `[P:NN]` priority tier holds an equal share per item type. Higher-priority tiers fill first; overflow lands in lower tiers. See [§13.11](Technical-Architecture-Design#1311-same-role-container-balancing-step-8). |
-| `Override.<TypeId>` | — | Force a specific item TypeId into a specific category. Value must be one of the category names listed in [Sorting and Categories](Sorting-and-Categories). |
+| `Override.<TypeId>` | — | Force a specific item TypeId into a specific category. Value must be one of the category names listed in [Sorting and Categories](Goose-Sorting-and-Categories). |
 
 Out-of-range fill percents (`gasIceFillPercent`, `weaponAmmoFillPercent`) are clamped to `0..100` and a warning is logged once. Negative `reactorUraniumIngotsPer1000L` values are clamped to `0` with a one-shot warning. The deprecated `reactorUraniumFillPercent` key fires a one-shot deprecation warning and is otherwise ignored.
 

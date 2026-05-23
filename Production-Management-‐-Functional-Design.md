@@ -2,10 +2,10 @@
 
 **Crane** is a companion script to Goose. It runs on its own programmable block, alongside Goose, and owns two production-side subsystems:
 
-1. **Autocrafting** — drives assembler queues from a user-maintained build dictionary on a dedicated `[CCraft]` LCD. Supports both crafting (Minimum quota) and disassembly (Limiter quota).
-2. **Refinery Management** — feeds ores into refineries, prioritizes the queue, and supports per-refinery role tagging.
+1. **Autocrafting** — drives assembler queues from a user-maintained build dictionary on a dedicated `[CCraft]` LCD. Supports both crafting (Minimum mode) and disassembly (Exact mode above target).
+2. **Refinery Management** — *Deferred to a later spec.* Crane v1 ships autocraft only.
 
-The two subsystems are coupled internally: an autocraft entry that lacks the required ingot can reach back into refinery queues to **prioritize the missing ore**, closing the loop from finished-component demand all the way down to ore processing.
+> **Scope note (Crane v1):** Refinery management and the autocraft↔refinery demand cascade are deferred. Sections 5 and 5.5 below describe the eventual design and are kept here for continuity but are **not implemented**. Crane v1 only manages assembler queues.
 
 Crane is purely additive relative to Goose. Goose continues to handle inventory sorting, stock quotas, balancers, federation, scope, and same-role tier balancing. Crane does **not** sort, does **not** manage stock containers, and does **not** drain refinery outputs — those remain Goose's responsibility. Crane only writes to assembler queues and refinery inputs/queues.
 
@@ -42,25 +42,35 @@ The build-list-on-LCD pattern is directly inspired by community scripts such as 
 
 ### 4.1 `[CCraft]` LCD CustomData Format
 
+Crane uses a `[Crane]` INI section on the `[CCraft]` LCD's CustomData. Keys are fully-qualified `Type/Subtype`:
+
 ```
-SteelPlate=5000
-InteriorPlate=2000
-Construction=10000L
-# MotorComponent=500
-LargeTube=200
+[Crane]
+; Crane Autocraft — edit values to activate management.
+; Replace `x` with a target number to manage that item.
+; Suffix `E` = exact mode (assemble below, disassemble above).
+; No suffix = minimum (assemble below, surplus allowed).
+Component/SteelPlate=5000
+Component/InteriorPlate=2000
+Component/Construction=200E
+Component/MotorComponent=x
+Component/LargeTube=200
 ```
 
 | Form | Mode | Behavior |
 |---|---|---|
-| `Item=N` | Minimum | Craft until grid total ≥ N. No upper bound. Surplus is allowed. |
-| `Item=NL` | Limiter | Cap grid total at N. Disassemble surplus over N. |
-| `# Item=N` | Disabled | Line is parsed but ignored. Lets users keep targets noted but unmanaged. |
+| `Type/Subtype=N` | Minimum | Craft until grid total ≥ N. No upper bound. Surplus is allowed. |
+| `Type/Subtype=NE` | Exact | Assemble below N. Disassemble above N. |
+| `Type/Subtype=NL` | Exact (alias) | Silent alias for `NE`. Migration window for users on earlier specs that used `L` for Limiter. |
+| `Type/Subtype=x` | Ignored | Managed by Crane (line preserved in the dictionary, regenerates as new items are observed) but no quota action. This is the auto-seed default for every catalog item. |
 
-`Item` resolves against the same name catalog Goose uses for sort categories. Crane builds its own catalog from the grid's observed inventory items — it does not query Goose. Unknown identifiers produce a deduped warning on the `[CError]` LCD; the line is skipped.
+Items resolve via `MyItemType.Parse("MyObjectBuilder_<Type>/<Subtype>")`. Unknown identifiers produce a deduped warning on the `[CError]` LCD; the line is skipped.
 
-### 4.2 Auto-seed on First Initialization
+### 4.2 Auto-seed + Live-merge
 
-The first time Crane sees a `[CCraft]` LCD whose CustomData is empty (or contains only the `[Crane]` header with no items), it populates the dictionary with **every component-class item currently present on the managed grid**, each set to its current count, all uncommented in `Minimum` mode. The user then prunes/tunes the list. This mirrors the live-merge philosophy Goose uses for Stock container CustomData (preserves user edits, appends new items as the catalog grows; only writes on diff).
+The dictionary is **live-merged** on every cycle from the union of (a) every key currently observed on the grid (Crane's catalog) and (b) every user-edited line already in the `[Crane]` section. Keys are written alphabetically by `Type/Subtype`. New catalog items are seeded as `=x` (managed but inactive); user-edited lines are preserved verbatim, including their target/suffix.
+
+Crane writes the dictionary only on diff. User edits to existing lines are preserved across cycles; the only automatic change is appending new catalog items as `=x`.
 
 ### 4.3 Assembler Pool Management
 
@@ -68,35 +78,47 @@ Crane directly controls every non-`[Ignore]` assembler in its configured group. 
 
 Pool membership is recomputed each rescan: the set of all assemblers in Crane's scope, minus those tagged `[Ignore]` or `[Manual]`. Order within the pool is stable across ticks (sorted by block name) so round-robin assignment doesn't churn.
 
-### 4.4 Quota Engine
+### 4.4 Quota Engine + Multi-assembler Dispatch
 
 Each engine tick (subject to dispatcher budget):
 
-1. **Read totals.** Pull current grid totals for every managed item from Crane's catalog.
-2. **Compute deltas.** For each `Item=N` (Minimum) entry where `actual < N`, record a deficit of `N − actual`. For each `Item=NL` (Limiter) entry where `actual > N`, record a surplus of `actual − N`.
-3. **Build work lists.** `assembleList` = deficits sorted by dependency priority (items needed as ingredients by other deficits go first). `disassembleList` = surpluses, no special ordering.
-4. **Mode-split the pool.** Let `A` = total units in `assembleList`, `D` = total units in `disassembleList`, `P` = pool size. Allocate:
-   - If `D == 0`: all `P` assemblers in Assemble mode.
-   - If `A == 0`: all `P` assemblers in Disassemble mode.
-   - Else: `assembleCount = max(1, round(P × A / (A + D)))`; `disassembleCount = max(1, P − assembleCount)`. Both sides get at least one assembler. If `P == 1`, the single assembler takes whichever side has more pending units (ties → Assemble).
-5. **Assign assemblers to sides.** Walk the stable-sorted pool: first `assembleCount` assemblers go to Assemble, remainder go to Disassemble. An assembler whose mode changes has its queue cleared before the new mode is set, so leftover work doesn't run in the wrong direction.
-6. **Distribute work by item type, round-robin.** For each list (`assembleList`, `disassembleList`), iterate items in priority order. Each *item type* is assigned to one assembler from its mode-side via round-robin (next pointer advances per type). All units of a given item type stay on the same assembler — keeping batches grouped — unless the type's batch exceeds `autocraftMaxQueueDepth`, in which case overflow spills to the next round-robin assembler. The per-side round-robin pointer persists across ticks so cumulative load stays even.
-7. **Reconcile each assembler's queue.** For each assembler, compare its current `GetQueue()` against the items assigned to it:
-   - If the queued amount of an assigned item already covers the assignment, leave it.
-   - If under-covering, top up via `AddQueueItem`.
-   - If queued items are no longer assigned (because of mode flip, type reassignment, or quota satisfied), `RemoveQueueItem`.
+1. **Read totals.** Pull current grid totals for every managed item from Crane's catalog (`_itemTotals` built by the shared `ItemTotalsBuilder` over Crane's scope).
+2. **Compute deltas.** For each `=N` (Minimum) entry where `actual + queued < N`, record an Assemble deficit. For each `=NE` (Exact) entry where `actual - queued > N`, record a Disassemble surplus. `queued` uses ceiling-rounding of `MyFixedPoint` queue amounts to avoid off-by-one drift on in-progress crafts.
+3. **Capability filter.** For each work item, probe `IMyAssembler.CanUseBlueprint` per (assembler, blueprint) and cache the result per catalog key. Build a `capableByKey: Dictionary<string, HashSet<long>>` for items in `assembleWork`. The capability cache is **shadowed** by an EntityId-set snapshot of the pool; on pool divergence (rescan / connector flicker), the cache is cleared.
+4. **Pool split with reservation.** Given pool size `P`, `assemblePending = assembleWork.Count`, `disassemblePending = disassembleWork.Count`:
+   - If only one side has work: that side gets all `P`.
+   - If both sides have work and `P > 1`: **reserve one assembler for Disassemble**, then proportionally split the remaining `P-1` (rounded, both sides clamped to ≥1). `reservedActive = true`.
+   - If `P == 1`: assemble wins (no reservation).
+5. **Reserved-assembler selection (hysteresis).** If `reservedActive` and the previously-reserved assembler is still capable of any item in the current Disassemble work-set → keep it. Otherwise pick the assembler that is capable of the most distinct items in the work-set (tiebreak: lowest EntityId). When `reservedActive` is false, the reserved id is cleared to 0.
+6. **Mode-lock.** Compute desired mode per assembler. Apply only when the assembler's queue is **empty** — Crane never flips mode with non-empty work. There is no unconditional `ClearQueue()`. An assembler that cannot flip this tick stays in its current mode and is treated as not-capable for the desired side.
+7. **Deficit fanout.** For each work item, `capableSlice = pool-slice ∩ capableByKey[key]`. If empty: status = `BlockedNoCapableAsm` (or `BlockedNeedsLearn` when the blueprint is unresolved). Otherwise call `SplitDeficit(demand, capableSlice.Count, minBatch=5)`:
+   - `demand < minBatch` → entire deficit goes to one assembler.
+   - Otherwise → `ceil(demand / N)` per assembler, last absorbs remainder.
+8. **Reconcile each assembler.** For each assigned (key, share) pair on this assembler:
+   - Strip pass: remove queue items not in the assignment.
+   - Top-up: if `share > queuedOnThisAsm`, add the diff via `AddQueueItem`.
+   - Trim surplus: if `share < queuedOnThisAsm`, trim via `RemoveQueueItem`.
 
-The engine is idempotent: running it twice with no inventory change produces the same per-assembler queues.
+The engine is **idempotent**: running it twice with no inventory change produces the same per-assembler queues, the same reserved assembler, and the same capability cache.
 
-### 4.5 Blueprint Resolution
+### 4.5 Blueprint Resolution (3-tier chain)
 
-PB API does not expose `MyBlueprintDefinitionBase` for direct construction. Resolution strategy (full detail in implementation spec):
+PB API does not expose `MyBlueprintDefinitionBase` for direct construction. Crane resolves a blueprint for each managed catalog key in this order:
 
-- **Primary:** cache blueprint references seen in any assembler's `GetQueue()` over the lifetime of the script. The cache is keyed by `MyDefinitionId` and shared across the whole pool, so any assembler that has ever processed an item teaches the cache for the rest.
-- **Bootstrap:** to seed the cache, the user can manually queue one of each item they want managed. The script captures the blueprint reference on the next tick and the manual queue is then reconciled away by the engine.
-- **Future:** investigate whether `MyDefinitionId.TryParse` + a hidden lookup path can resolve blueprints without manual seeding.
+1. **Cache hit** — `_blueprintMap[itemKey]`. Persisted across recompiles in the `[CCraftBlueprints]` section of the `[CCraft]` LCD CustomData. Survives user edits to the `[Crane]` section.
+2. **Curated mismatch map** — for items whose blueprint subtype differs from the item subtype, Crane probes a built-in lookup table (e.g. `Construction → ConstructionComponent`, `Computer → ComputerComponent`, `Detector → DetectorComponent`, `Explosives → ExplosivesComponent`, `Girder → GirderComponent`, `Medical → MedicalComponent`, `Motor → MotorComponent`, `RadioCommunication → RadioCommunicationComponent`, `Reactor → ReactorComponent`, `Thrust → ThrustComponent`). On success, the mapping is cached and persisted.
+3. **Direct probe** — `MyDefinitionId("MyObjectBuilder_BlueprintDefinition/" + itemSubtype)`. Wrapped in `try/catch`; on failure, falls through.
+4. **NeedsLearn** — if the resolution chain fails, the key is flagged. A deduped warning emits to `[CError]`. **Passive learning:** every tick, Crane walks every assembler's queue and learns the blueprint subtype for any flagged key whose item subtype (or curated-map target) matches a queued blueprint. The operator manually queues one of the item to seed the cache; Crane captures the mapping on the next tick.
 
-Items whose blueprint cannot be resolved produce a deduped `[CError]` warning and are skipped (not counted as queued). The `[CCraft]` LCD shows `Status: NoBlueprint` for those rows.
+The `[CCraftBlueprints]` section of the `[CCraft]` LCD CustomData is written only on diff and is sorted alphabetically by catalog key:
+
+```
+[CCraftBlueprints]
+Component/Construction=ConstructionComponent
+Component/SteelPlate=SteelPlate
+```
+
+Items still flagged `NeedsLearn` after resolution emit a deduped `[CError]` warning; the `[CCraft]` LCD shows `BlockedNeedsLearn` for those rows.
 
 ### 4.6 Sourcing Inputs (Cross-script Boundary)
 
@@ -106,7 +128,10 @@ For **disassembly**, Crane is responsible for getting the surplus item into the 
 
 If Goose is not running on the grid, autocraft assembly will still **queue correctly**, but components won't reach assembler inputs without manual conveyor wiring. Crane logs a one-shot warning on the `[CError]` LCD if no Goose-managed `[Stock]` containers are detected over the first few ticks.
 
-## 5. Refinery Management
+## 5. Refinery Management *(deferred to Crane v2)*
+
+> **Scope note:** §5 documents the eventual design. Crane v1 does **not** implement refinery feeding, ore priority, ingot quota bias, or the demand cascade. Refinery output continues to be Goose's responsibility via its sorter.
+
 
 ### 5.1 Input Feeding
 
@@ -222,14 +247,18 @@ If the LCD is too small, the table truncates and a marker row indicates omission
 
 ## 8. Dispatcher Integration
 
-Crane runs its own dispatcher, modeled on the same cycle-management pattern Goose uses (see Goose's [Technical Architecture Design](Technical-Architecture-Design#cycle-management) for the underlying approach — Crane will have its own architecture page once implemented). Crane's per-tick step list:
+Crane runs its own dispatcher (the shared `WorkDispatcher` class — same pattern Goose uses; see Goose's [Technical Architecture Design](Technical-Architecture-Design#cycle-management)). Crane's per-tick step list (Crane v1):
 
-1. `StepScanGroup` — discover blocks in the configured group; refresh assembler pool, refinery list, LCD list
-2. `StepFeedRefineries` — push ore into refinery inputs by role
-3. `StepUpdateRefineryQueues` — apply priority + cascade overrides
-4. `StepUpdateAutocraftConfig` — parse `[CCraft]` LCD CustomData (only on dirty)
-5. `StepRunAutocraftEngine` — diff targets vs actuals, allocate the assembler pool between Assemble and Disassemble, distribute work round-robin by item type, reconcile each assembler's queue
-6. `StepRenderCCraftLCD` — rebuild the status display
+1. `StepRebuildScopeIfDue` — refresh `_scopeGrids` via shared `ScopeBuilder` when needed.
+2. `StepRescanIfDue` — discover blocks in the configured group; classify assemblers, `[CCraft]` LCDs, `[CError]` LCDs.
+3. `StepParseConfigIfDirty` — parse the PB's `[Crane]` CustomData; live-merge default keys back into the PB.
+4. `StepScanInventories` — build `_itemTotals` via shared `ItemTotalsBuilder` over the managed scope; records new types into the catalog.
+5. `StepLoadCCraftConfig` — parse the `[Crane]` section of the `[CCraft]` LCD CustomData; live-merge the catalog into it.
+6. `StepQuotaEngine` — diff targets vs actuals; produce assemble/disassemble work lists.
+7. `StepAssemblerPool` — refresh pool snapshot; compare against the capability-cache shadow; clear cache on divergence.
+8. `StepDispatchAndReconcile` — pool split with reservation; capability filter; deficit fanout; per-assembler reconcile (strip + top-up + trim).
+9. `StepRenderStatus` — render `[CCraft]` status + `[CError]` warning surfaces; passive blueprint learning; persist `[CCraftBlueprints]` on diff.
+10. `StepPersistCatalog` — write the catalog to Storage on diff.
 
 All steps respect a `BudgetExceeded()` / `YieldReason` contract; partial work resumes next tick. PB's 50K-instruction limit is the hard ceiling — Crane defaults to probe-then-bulk for inventory work and an early-exit budget check in non-iterator helpers.
 
@@ -249,21 +278,22 @@ All steps respect a `BudgetExceeded()` / `YieldReason` contract; partial work re
 
 ## 10. Crane Scope vs Future
 
-**In Crane v1:**
+**In Crane v1 (this release):**
 
-- `[CCraft]` LCD: dictionary parsing, auto-seed, live-merge, status render
+- `[CCraft]` LCD: dictionary parsing with `=x` sentinel + `E` Exact suffix, auto-seed via live-merge, status render
 - Direct queue control across the full assembler pool (no SE cooperative mode)
-- Round-robin work distribution grouped by item type, per-tick proportional Assemble/Disassemble mode allocation
-- Disassembly via `L`-suffix
-- Refinery input feeding with `[Refine:X]` role tags
-- Ore priority order (configurable)
-- Demand cascade from autocraft → refinery queue
-- INI keys per §7
+- Multi-assembler dispatch: capability filter, deficit fanout (`SplitDeficit`), pool split with reservation, mode-lock (no flip with non-empty queue)
+- Reserved-assembler hysteresis for stable Disassemble side
+- Capability cache with EntityId-shadow drift detection
+- 3-tier blueprint resolution (cache → curated map → direct probe → NeedsLearn) with passive queue-observation learning
+- `[CCraftBlueprints]` persistence in the `[CCraft]` LCD CustomData (write-on-diff)
+- INI keys per §7 (autocraft-relevant subset only)
 
 **Deferred to Crane v2+:**
 
+- Refinery management: input feeding, `[Refine:X]` role tags, ore priority, ingot quota bias, demand cascade
 - Build-list / one-off project queueing (`craft 10 Reactor` argument)
-- Per-category assembler tagging (e.g. `[Craft:Components]` to dedicate specific assemblers to a category instead of round-robin)
+- Per-category assembler tagging (e.g. `[Craft:Components]` to dedicate specific assemblers to a category)
 - Per-queue-item ETA aggregation across the full queue
 - `[CIngotPlan]` preview LCD (forecasted ingot production rate)
 - Auto-blueprint discovery without manual seed

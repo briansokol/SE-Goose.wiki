@@ -41,4 +41,4 @@ This means you can use CustomData for the bulk of your quota set and tweak a sin
 - A token without both `/` and `:` is silently ignored (it belongs to some other tag family).
 - A token that has `/` and `:` but does not parse cleanly (bad type, bad value) is logged once as a warning, with the offending token quoted.
 
-If a quota you expect isn't being applied, check the warnings list on the PB Echo (see [Status and Debugging](Status-and-Debugging)).
+If a quota you expect isn't being applied, check the warnings list on the PB Echo (see [Status and Debugging](Goose-Status-and-Debugging)).

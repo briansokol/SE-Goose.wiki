@@ -1,11 +1,18 @@
-## User Guide
+## Goose User Guide
 
-- [Setup and Configuration](Setup-and-Configuration)
-- [Sorting and Categories](Sorting-and-Categories)
-- [Stock Containers](Stock-Containers)
-- [Name-Tag Quota Overrides](Name-Tag-Quota-Overrides)
-- [Consumer Balancing](Consumer-Balancing)
-- [Status and Debugging](Status-and-Debugging)
+- [Setup and Configuration](Goose-Setup-and-Configuration)
+- [Sorting and Categories](Goose-Sorting-and-Categories)
+- [Stock Containers](Goose-Stock-Containers)
+- [Name-Tag Quota Overrides](Goose-Name-Tag-Quota-Overrides)
+- [Consumer Balancing](Goose-Consumer-Balancing)
+- [Status and Debugging](Goose-Status-and-Debugging)
+
+## Crane User Guide
+
+- [Setup and Configuration](Crane-Setup-and-Configuration)
+- [Autocrafting Quotas](Crane-Autocrafting-Quotas)
+- [Blueprint Learning](Crane-Blueprint-Learning)
+- [Status and Errors](Crane-Status-and-Errors)
 
 ## Design Docs
 

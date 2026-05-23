@@ -47,12 +47,12 @@ In this example, items prefer the hangar crate; the storage stack only fills onc
 
 These tags also need their brackets — Goose matches them with the brackets as part of the literal:
 
-- `[Stock]` — see [Stock Containers](Stock-Containers).
-- `[NoBalance]`, `[Balance=N]` — see [Consumer Balancing](Consumer-Balancing).
-- `[Ignore]`, `[Locked]` — see [Setup and Configuration](Setup-and-Configuration#opting-blocks-out).
-- `[NoSubgrid]` (rotor / piston / hinge **base** only) — excludes the top grid and everything mechanically downstream. See [Setup and Configuration](Setup-and-Configuration#opting-out-an-entire-subgrid).
-- `[Federate]` (connector on the **PB grid** only) — admits the currently-locked remote ship into scope. Single-side opt-in; non-transitive through further connectors. See [Setup and Configuration](Setup-and-Configuration#federating-docked-ships).
-- `[<Type>/<Subtype>:<Value>]` — see [Name-Tag Quota Overrides](Name-Tag-Quota-Overrides).
+- `[Stock]` — see [Stock Containers](Goose-Stock-Containers).
+- `[NoBalance]`, `[Balance=N]` — see [Consumer Balancing](Goose-Consumer-Balancing).
+- `[Ignore]`, `[Locked]` — see [Setup and Configuration](Goose-Setup-and-Configuration#opting-blocks-out).
+- `[NoSubgrid]` (rotor / piston / hinge **base** only) — excludes the top grid and everything mechanically downstream. See [Setup and Configuration](Goose-Setup-and-Configuration#opting-out-an-entire-subgrid).
+- `[Federate]` (connector on the **PB grid** only) — admits the currently-locked remote ship into scope. Single-side opt-in; non-transitive through further connectors. See [Setup and Configuration](Goose-Setup-and-Configuration#federating-docked-ships).
+- `[<Type>/<Subtype>:<Value>]` — see [Name-Tag Quota Overrides](Goose-Name-Tag-Quota-Overrides).
 
 ## Default classification
 
@@ -75,4 +75,4 @@ If Goose puts an item in the wrong place, override it in the PB CustomData:
 Override.MyObjectBuilder_Datapad=Misc
 ```
 
-See [Setup and Configuration](Setup-and-Configuration#routing-overrides) for full syntax.
+See [Setup and Configuration](Goose-Setup-and-Configuration#routing-overrides) for full syntax.

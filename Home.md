@@ -1,19 +1,15 @@
 # SE-Goose
 
-Goose is a Space Engineers Programmable Block script for inventory management. It sorts loose items between cargo containers by category, keeps stock containers stocked to user-defined quotas, and tops up reactors, gas generators, and weapons with the right consumables. It auto-discovers everything on the same construct as the PB — no block group setup required.
+SE-Goose is a pair of Space Engineers Programmable Block scripts that automate the inventory and production side of a grid. **Goose** sorts items between containers and tops up reactors, gas generators, and weapons. **Crane** is a companion script that drives assembler queues to user-defined quotas. Each script runs on its own PB and they can be used independently or together.
 
-> Scope: Goose handles inventory sorting and balancing only.
+## Goose
 
-## User Guide
+Inventory management — sorts loose items between cargo containers by category, keeps stock containers stocked to user-defined quotas, and tops up reactors, gas generators, and weapons with the right consumables. Auto-discovers everything on the same construct as the PB; no block group setup required.
 
-- [Setup and Configuration](Setup-and-Configuration) — install, opt-out tags, the `[Goose]` CustomData section, PB commands.
-- [Sorting and Categories](Sorting-and-Categories) — category tags, priority, classification rules.
-- [Stock Containers](Stock-Containers) — `[Stock]` tag, quotas, modes, and the catalog hint system.
-- [Name-Tag Quota Overrides](Name-Tag-Quota-Overrides) — set quotas directly in a container's name.
-- [Consumer Balancing](Consumer-Balancing) — auto-fill reactors, gas generators, and weapons.
-- [Status and Debugging](Status-and-Debugging) — read the Echo display and diagnose problems.
+[**Goose User Guide →**](Goose-Setup-and-Configuration)
 
-## Design Docs
+## Crane
 
-- [Technical Architecture Design](Technical-Architecture-Design)
-- [Inventory Sorter ‐ Functional Design](Inventory-Sorter-%E2%80%90-Functional-Design) (V1)
+Autocrafting — drives every assembler in a configured block group from a quota dictionary you maintain on an LCD. Crane fills deficits, disassembles surpluses (in Exact mode), and splits the assembler pool when both kinds of work are queued. Refinery management is planned for a future release.
+
+[**Crane User Guide →**](Crane-Setup-and-Configuration)
