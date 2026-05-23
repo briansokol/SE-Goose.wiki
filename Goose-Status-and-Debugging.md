@@ -24,7 +24,7 @@ Warnings(2):
 
 ## Action log
 
-The action log captures every notable thing the script did — sort transfers, balancer pushes, command invocations. It is small by default (48 entries). Increase with:
+The action log captures every notable thing the script did: sort transfers, balancer pushes, command invocations. It is small by default (48 entries). Increase with:
 
 ```ini
 [Goose]
@@ -49,7 +49,7 @@ debug off
 debugLogging=true
 ```
 
-With debug on, every transfer is logged, including the per-block `UseConveyor` toggling done by the balancer. Expect the action log to fill quickly — increase `maxActionLogEntries` if you want a longer history.
+With debug on, every transfer is logged, including the per-block `UseConveyor` toggling done by the balancer. Expect the action log to fill quickly; increase `maxActionLogEntries` if you want a longer history.
 
 ## Warning catalog
 
@@ -73,8 +73,8 @@ If the script doesn't seem to be doing what you expect:
 1. **Is it paused?** The status line will read `[PAUSED]`. Run `resume`.
 2. **Is the block on the same construct?** Goose ignores other constructs.
 3. **Is the block tagged `[Ignore]` or `[Locked]`?** Both opt it out of management.
-4. **Is the block on a subgrid past a `[NoSubgrid]`-tagged base?** A rotor / piston / hinge base tagged `[NoSubgrid]` excludes its top grid and every grid downstream of it — check every mechanical base between the PB and the missing block.
-5. **Is the block on a docked ship?** Docked ships are out of scope unless a connector on the PB grid is tagged `[Federate]` and actively locked to that ship. Federation does not chain — a ship docked to a federated ship is *not* admitted. Check `enableConnectorFederation` in CustomData isn't `false`.
+4. **Is the block on a subgrid past a `[NoSubgrid]`-tagged base?** A rotor / piston / hinge base tagged `[NoSubgrid]` excludes its top grid and every grid downstream of it; check every mechanical base between the PB and the missing block.
+5. **Is the block on a docked ship?** Docked ships are out of scope unless a connector on the PB grid is tagged `[Federate]` and actively locked to that ship. Federation does not chain; a ship docked to a federated ship is *not* admitted. Check `enableConnectorFederation` in CustomData isn't `false`.
 6. **Did you rename a block, or just re-tag a connector?** Run `rescan` to pick up name changes immediately. If scope still looks wrong after a rescan (e.g. an undocked ship is lingering), run `reset-scope` to force a full rebuild.
 7. **Are quotas not parsing?** Check Warnings on the Echo and look for `nametag:parse:` or shape errors.
 8. **Is the balancer not filling a reactor / weapon / gas?** Make sure the right `*FillPercent` is non-zero and the block isn't `[NoBalance]`.

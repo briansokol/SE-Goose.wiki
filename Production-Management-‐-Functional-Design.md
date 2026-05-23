@@ -2,27 +2,27 @@
 
 **Crane** is a companion script to Goose. It runs on its own programmable block, alongside Goose, and owns two production-side subsystems:
 
-1. **Autocrafting** — drives assembler queues from a user-maintained build dictionary on a dedicated `[CCraft]` LCD. Supports both crafting (Minimum mode) and disassembly (Exact mode above target).
-2. **Refinery Management** — *Deferred to a later spec.* Crane v1 ships autocraft only.
+1. **Autocrafting**: drives assembler queues from a user-maintained build dictionary on a dedicated `[CCraft]` LCD. Supports both crafting (Minimum mode) and disassembly (Exact mode above target).
+2. **Refinery Management**: *Deferred to a later spec.* Crane v1 ships autocraft only.
 
 > **Scope note (Crane v1):** Refinery management and the autocraft↔refinery demand cascade are deferred. Sections 5 and 5.5 below describe the eventual design and are kept here for continuity but are **not implemented**. Crane v1 only manages assembler queues.
 
-Crane is purely additive relative to Goose. Goose continues to handle inventory sorting, stock quotas, balancers, federation, scope, and same-role tier balancing. Crane does **not** sort, does **not** manage stock containers, and does **not** drain refinery outputs — those remain Goose's responsibility. Crane only writes to assembler queues and refinery inputs/queues.
+Crane is purely additive relative to Goose. Goose continues to handle inventory sorting, stock quotas, balancers, federation, scope, and same-role tier balancing. Crane does **not** sort, does **not** manage stock containers, and does **not** drain refinery outputs; those remain Goose's responsibility. Crane only writes to assembler queues and refinery inputs/queues.
 
 ### 1.1 Two-script Coexistence
 
 | Concern | Goose | Crane |
 |---|---|---|
-| Inventory sorting | Owns | — |
+| Inventory sorting | Owns | - |
 | Stock container quotas | Owns | Reads (as sourcing hint) |
-| Same-role tier balancing | Owns | — |
-| Reactor / gas / weapon fill | Owns | — |
-| Refinery **output** drain | Owns (via sorter) | — |
-| Refinery **input** feed & queue | — | Owns |
-| Assembler queues & mode | — | Owns |
+| Same-role tier balancing | Owns | - |
+| Reactor / gas / weapon fill | Owns | - |
+| Refinery **output** drain | Owns (via sorter) | - |
+| Refinery **input** feed & queue | - | Owns |
+| Assembler queues & mode | - | Owns |
 | Block-tag taxonomy (`[Stock]`, `[Locked]`, `[Ignore]`, `[P:NN]`, `[Federate]`, etc.) | Defines | Honors |
 
-Each script has its own programmable block, its own configured block group, and its own `CustomData` config section (`[Goose]` for Goose, `[Crane]` for Crane). They do not communicate directly — coordination happens through shared SE inventories and shared on-block tag conventions.
+Each script has its own programmable block, its own configured block group, and its own `CustomData` config section (`[Goose]` for Goose, `[Crane]` for Crane). They do not communicate directly; coordination happens through shared SE inventories and shared on-block tag conventions.
 
 ## 2. Similar Functionality (Prior Art)
 
@@ -46,7 +46,7 @@ Crane uses a `[Crane]` INI section on the `[CCraft]` LCD's CustomData. Keys are 
 
 ```
 [Crane]
-; Crane Autocraft — edit values to activate management.
+; Crane Autocraft: edit values to activate management.
 ; Replace `x` with a target number to manage that item.
 ; Suffix `E` = exact mode (assemble below, disassemble above).
 ; No suffix = minimum (assemble below, surplus allowed).
@@ -74,7 +74,7 @@ Crane writes the dictionary only on diff. User edits to existing lines are prese
 
 ### 4.3 Assembler Pool Management
 
-Crane directly controls every non-`[Ignore]` assembler in its configured group. SE's `CooperativeMode` is **not used** — it only assists with assembly, leaving disassembly serial on a single block, which makes it unsuitable for a system that needs both directions in parallel. Every managed assembler has `CooperativeMode = false` set explicitly so a manually-flipped block doesn't drift back into shared behavior.
+Crane directly controls every non-`[Ignore]` assembler in its configured group. SE's `CooperativeMode` is **not used**; it only assists with assembly, leaving disassembly serial on a single block, which makes it unsuitable for a system that needs both directions in parallel. Every managed assembler has `CooperativeMode = false` set explicitly so a manually-flipped block doesn't drift back into shared behavior.
 
 Pool membership is recomputed each rescan: the set of all assemblers in Crane's scope, minus those tagged `[Ignore]` or `[Manual]`. Order within the pool is stable across ticks (sorted by block name) so round-robin assignment doesn't churn.
 
@@ -90,7 +90,7 @@ Each engine tick (subject to dispatcher budget):
    - If both sides have work and `P > 1`: **reserve one assembler for Disassemble**, then proportionally split the remaining `P-1` (rounded, both sides clamped to ≥1). `reservedActive = true`.
    - If `P == 1`: assemble wins (no reservation).
 5. **Reserved-assembler selection (hysteresis).** If `reservedActive` and the previously-reserved assembler is still capable of any item in the current Disassemble work-set → keep it. Otherwise pick the assembler that is capable of the most distinct items in the work-set (tiebreak: lowest EntityId). When `reservedActive` is false, the reserved id is cleared to 0.
-6. **Mode-lock.** Compute desired mode per assembler. Apply only when the assembler's queue is **empty** — Crane never flips mode with non-empty work. There is no unconditional `ClearQueue()`. An assembler that cannot flip this tick stays in its current mode and is treated as not-capable for the desired side.
+6. **Mode-lock.** Compute desired mode per assembler. Apply only when the assembler's queue is **empty**; Crane never flips mode with non-empty work. There is no unconditional `ClearQueue()`. An assembler that cannot flip this tick stays in its current mode and is treated as not-capable for the desired side.
 7. **Deficit fanout.** For each work item, `capableSlice = pool-slice ∩ capableByKey[key]`. If empty: status = `BlockedNoCapableAsm` (or `BlockedNeedsLearn` when the blueprint is unresolved). Otherwise call `SplitDeficit(demand, capableSlice.Count, minBatch=5)`:
    - `demand < minBatch` → entire deficit goes to one assembler.
    - Otherwise → `ceil(demand / N)` per assembler, last absorbs remainder.
@@ -105,10 +105,10 @@ The engine is **idempotent**: running it twice with no inventory change produces
 
 PB API does not expose `MyBlueprintDefinitionBase` for direct construction. Crane resolves a blueprint for each managed catalog key in this order:
 
-1. **Cache hit** — `_blueprintMap[itemKey]`. Persisted across recompiles in the `[CCraftBlueprints]` section of the `[CCraft]` LCD CustomData. Survives user edits to the `[Crane]` section.
-2. **Curated mismatch map** — for items whose blueprint subtype differs from the item subtype, Crane probes a built-in lookup table (e.g. `Construction → ConstructionComponent`, `Computer → ComputerComponent`, `Detector → DetectorComponent`, `Explosives → ExplosivesComponent`, `Girder → GirderComponent`, `Medical → MedicalComponent`, `Motor → MotorComponent`, `RadioCommunication → RadioCommunicationComponent`, `Reactor → ReactorComponent`, `Thrust → ThrustComponent`). On success, the mapping is cached and persisted.
-3. **Direct probe** — `MyDefinitionId("MyObjectBuilder_BlueprintDefinition/" + itemSubtype)`. Wrapped in `try/catch`; on failure, falls through.
-4. **NeedsLearn** — if the resolution chain fails, the key is flagged. A deduped warning emits to `[CError]`. **Passive learning:** every tick, Crane walks every assembler's queue and learns the blueprint subtype for any flagged key whose item subtype (or curated-map target) matches a queued blueprint. The operator manually queues one of the item to seed the cache; Crane captures the mapping on the next tick.
+1. **Cache hit**: `_blueprintMap[itemKey]`. Persisted across recompiles in the `[CCraftBlueprints]` section of the `[CCraft]` LCD CustomData. Survives user edits to the `[Crane]` section.
+2. **Curated mismatch map**: for items whose blueprint subtype differs from the item subtype, Crane probes a built-in lookup table (e.g. `Construction → ConstructionComponent`, `Computer → ComputerComponent`, `Detector → DetectorComponent`, `Explosives → ExplosivesComponent`, `Girder → GirderComponent`, `Medical → MedicalComponent`, `Motor → MotorComponent`, `RadioCommunication → RadioCommunicationComponent`, `Reactor → ReactorComponent`, `Thrust → ThrustComponent`). On success, the mapping is cached and persisted.
+3. **Direct probe**: `MyDefinitionId("MyObjectBuilder_BlueprintDefinition/" + itemSubtype)`. Wrapped in `try/catch`; on failure, falls through.
+4. **NeedsLearn**: if the resolution chain fails, the key is flagged. A deduped warning emits to `[CError]`. **Passive learning:** every tick, Crane walks every assembler's queue and learns the blueprint subtype for any flagged key whose item subtype (or curated-map target) matches a queued blueprint. The operator manually queues one of the item to seed the cache; Crane captures the mapping on the next tick.
 
 The `[CCraftBlueprints]` section of the `[CCraft]` LCD CustomData is written only on diff and is sorted alphabetically by catalog key:
 
@@ -122,9 +122,9 @@ Items still flagged `NeedsLearn` after resolution emit a deduped `[CError]` warn
 
 ### 4.6 Sourcing Inputs (Cross-script Boundary)
 
-Components and ingots required by queued items are **not pulled by Crane**. Crane relies on Goose's sorter to keep each assembler's `InputInventory` supplied — Goose already pushes components into any block that accepts them, and Goose's `[Stock]` container quotas continue to govern bulk staging. From Crane's perspective, supply for assembly is a black box: it queues work, Goose feeds it.
+Components and ingots required by queued items are **not pulled by Crane**. Crane relies on Goose's sorter to keep each assembler's `InputInventory` supplied; Goose already pushes components into any block that accepts them, and Goose's `[Stock]` container quotas continue to govern bulk staging. From Crane's perspective, supply for assembly is a black box: it queues work, Goose feeds it.
 
-For **disassembly**, Crane is responsible for getting the surplus item into the Disassemble-mode assembler's `InputInventory`. Sources are tried in this order: any non-`[Stock]` cargo first, then `[Stock]`-tagged containers last — user-protected stockpiles aren't drained unless nothing else has the surplus. Round-robin grouping (§4.4 step 6) means a given item type's surplus pulls toward exactly one assembler, so Crane doesn't fragment a stack across multiple inputs.
+For **disassembly**, Crane is responsible for getting the surplus item into the Disassemble-mode assembler's `InputInventory`. Sources are tried in this order: any non-`[Stock]` cargo first, then `[Stock]`-tagged containers last, so user-protected stockpiles aren't drained unless nothing else has the surplus. Round-robin grouping (§4.4 step 6) means a given item type's surplus pulls toward exactly one assembler, so Crane doesn't fragment a stack across multiple inputs.
 
 If Goose is not running on the grid, autocraft assembly will still **queue correctly**, but components won't reach assembler inputs without manual conveyor wiring. Crane logs a one-shot warning on the `[CError]` LCD if no Goose-managed `[Stock]` containers are detected over the first few ticks.
 
@@ -161,13 +161,13 @@ Refineries with empty queues and matching role tags are fed ore in this default 
 8. Iron
 9. Silicon
 10. Stone
-11. (any others — alphabetical)
+11. (any others, alphabetical)
 
 Already-queued refineries are left alone unless overridden by the cascade (5.5).
 
 ### 5.4 Ingot Quota Bias
 
-If a `[CCraft]` Limiter (`L`) entry or a Goose-managed `[Stock]` container with an ingot quota in deficit (`actual < target`) exists, refinery feeding biases toward ores that produce that ingot. Bias is a tiebreaker, not a hard override — if all role-matching refineries are already busy with higher-priority ore (uranium), the bias does not preempt them. See 5.5 for the harder override.
+If a `[CCraft]` Limiter (`L`) entry or a Goose-managed `[Stock]` container with an ingot quota in deficit (`actual < target`) exists, refinery feeding biases toward ores that produce that ingot. Bias is a tiebreaker, not a hard override; if all role-matching refineries are already busy with higher-priority ore (uranium), the bias does not preempt them. See 5.5 for the harder override.
 
 Crane reads `[Stock]` container quotas by parsing their CustomData directly; it does not require any IPC with Goose.
 
@@ -190,7 +190,7 @@ Cascade priority is broken on next tick once the ingot deficit is satisfied. To 
 
 ### 5.6 Output
 
-Refinery `OutputInventory` is **Goose's responsibility** — its sorter drains ingots into `[Ingots]`-tagged or `[Stock]`-tagged cargo as configured. Crane adds nothing here.
+Refinery `OutputInventory` is **Goose's responsibility**: its sorter drains ingots into `[Ingots]`-tagged or `[Stock]`-tagged cargo as configured. Crane adds nothing here.
 
 ## 6. Status Display: `[CCraft]` LCD
 
@@ -227,8 +227,8 @@ If the LCD is too small, the table truncates and a marker row indicates omission
 
 | Tag | Effect in Crane |
 |---|---|
-| `[Stock]` | Sourcing deprioritization — Crane pulls from non-`[Stock]` cargo first, falls back to `[Stock]` only when necessary. `[Stock]` quotas are also read for the ingot-deficit signal feeding §5.4 bias. |
-| `[Locked]` | Honored — locked containers are never sourced or filled by Crane. |
+| `[Stock]` | Sourcing deprioritization: Crane pulls from non-`[Stock]` cargo first, falls back to `[Stock]` only when necessary. `[Stock]` quotas are also read for the ingot-deficit signal feeding §5.4 bias. |
+| `[Locked]` | Honored: locked containers are never sourced or filled by Crane. |
 | `[Ignore]` | Production block is invisible to Crane (queue, mode, inputs untouched). |
 | `[Manual]` | Production block is invisible to Crane. Functionally identical to `[Ignore]` from Crane's perspective; semantic distinction is preserved for the user's benefit. |
 | `[Federate]` | Production blocks on federated-connected grids participate in Crane's pool. |
@@ -247,20 +247,20 @@ If the LCD is too small, the table truncates and a marker row indicates omission
 
 ## 8. Dispatcher Integration
 
-Crane runs its own dispatcher (the shared `WorkDispatcher` class — same pattern Goose uses; see Goose's [Technical Architecture Design](Technical-Architecture-Design#cycle-management)). Crane's per-tick step list (Crane v1):
+Crane runs its own dispatcher (the shared `WorkDispatcher` class, same pattern Goose uses; see Goose's [Technical Architecture Design](Technical-Architecture-Design#cycle-management)). Crane's per-tick step list (Crane v1):
 
-1. `StepRebuildScopeIfDue` — refresh `_scopeGrids` via shared `ScopeBuilder` when needed.
-2. `StepRescanIfDue` — discover blocks in the configured group; classify assemblers, `[CCraft]` LCDs, `[CError]` LCDs.
-3. `StepParseConfigIfDirty` — parse the PB's `[Crane]` CustomData; live-merge default keys back into the PB.
-4. `StepScanInventories` — build `_itemTotals` via shared `ItemTotalsBuilder` over the managed scope; records new types into the catalog.
-5. `StepLoadCCraftConfig` — parse the `[Crane]` section of the `[CCraft]` LCD CustomData; live-merge the catalog into it.
-6. `StepQuotaEngine` — diff targets vs actuals; produce assemble/disassemble work lists.
-7. `StepAssemblerPool` — refresh pool snapshot; compare against the capability-cache shadow; clear cache on divergence.
-8. `StepDispatchAndReconcile` — pool split with reservation; capability filter; deficit fanout; per-assembler reconcile (strip + top-up + trim).
-9. `StepRenderStatus` — render `[CCraft]` status + `[CError]` warning surfaces; passive blueprint learning; persist `[CCraftBlueprints]` on diff.
-10. `StepPersistCatalog` — write the catalog to Storage on diff.
+1. `StepRebuildScopeIfDue`: refresh `_scopeGrids` via shared `ScopeBuilder` when needed.
+2. `StepRescanIfDue`: discover blocks in the configured group; classify assemblers, `[CCraft]` LCDs, `[CError]` LCDs.
+3. `StepParseConfigIfDirty`: parse the PB's `[Crane]` CustomData; live-merge default keys back into the PB.
+4. `StepScanInventories`: build `_itemTotals` via shared `ItemTotalsBuilder` over the managed scope; records new types into the catalog.
+5. `StepLoadCCraftConfig`: parse the `[Crane]` section of the `[CCraft]` LCD CustomData; live-merge the catalog into it.
+6. `StepQuotaEngine`: diff targets vs actuals; produce assemble/disassemble work lists.
+7. `StepAssemblerPool`: refresh pool snapshot; compare against the capability-cache shadow; clear cache on divergence.
+8. `StepDispatchAndReconcile`: pool split with reservation; capability filter; deficit fanout; per-assembler reconcile (strip + top-up + trim).
+9. `StepRenderStatus`: render `[CCraft]` status + `[CError]` warning surfaces; passive blueprint learning; persist `[CCraftBlueprints]` on diff.
+10. `StepPersistCatalog`: write the catalog to Storage on diff.
 
-All steps respect a `BudgetExceeded()` / `YieldReason` contract; partial work resumes next tick. PB's 50K-instruction limit is the hard ceiling — Crane defaults to probe-then-bulk for inventory work and an early-exit budget check in non-iterator helpers.
+All steps respect a `BudgetExceeded()` / `YieldReason` contract; partial work resumes next tick. PB's 50K-instruction limit is the hard ceiling; Crane defaults to probe-then-bulk for inventory work and an early-exit budget check in non-iterator helpers.
 
 ## 9. Interactions with Goose
 
@@ -268,7 +268,7 @@ All steps respect a `BudgetExceeded()` / `YieldReason` contract; partial work re
 |---|---|
 | `[Stock]` container quotas | Authoritative for ingot/component reserves. Crane reads them to detect ingot deficits (refinery bias) and to deprioritize `[Stock]` cargo when sourcing for disassembly. |
 | `[Stock]` quota syntax (`M`/`L`/exact/`All`) | Reused verbatim by `[CCraft]` (no suffix = Minimum, `L` = Limiter; exact and `All` are not used by autocraft). |
-| `[Locked]` | Honored by Crane — locked containers are never sourced or filled. |
+| `[Locked]` | Honored by Crane: locked containers are never sourced or filled. |
 | `[Ignore]` / `[Manual]` on assemblers/refineries | Skipped entirely by Crane; queue, mode, and inputs untouched. |
 | `[Federate]` connectors | Production blocks on federated grids participate in Crane's pool. |
 | Same-role `[P:NN]` balancing | Not relevant to Crane; continues to run on the Goose side. |

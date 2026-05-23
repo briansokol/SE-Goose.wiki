@@ -10,7 +10,7 @@ When Crane first sees a `[CCraft]` LCD, it seeds the CustomData with a header an
 
 ```ini
 [Crane]
-; Crane Autocraft — edit values to activate management.
+; Crane Autocraft: edit values to activate management.
 ; Replace `x` with a target number to manage that item.
 ; Suffix `E` = exact mode (assemble below, disassemble above).
 ; No suffix = minimum (assemble below, surplus allowed).
@@ -76,7 +76,7 @@ Assemblers in the assemble slice run in `Assembly` mode; those in the disassembl
 
 ### Disassemble reservation
 
-When there are **2 or more assemblers** in the pool **and** both kinds of work are pending, Crane reserves at least one assembler exclusively for disassembly. The reserved assembler is picked based on which one can disassemble the most queued items (most-capable wins; ties broken by lowest entity ID), with hysteresis — once an assembler is reserved, it keeps that role across ticks if it's still the best candidate.
+When there are **2 or more assemblers** in the pool **and** both kinds of work are pending, Crane reserves at least one assembler exclusively for disassembly. The reserved assembler is picked based on which one can disassemble the most queued items (most-capable wins; ties broken by lowest entity ID), with hysteresis: once an assembler is reserved, it keeps that role across ticks if it's still the best candidate.
 
 The reserved assembler is shown on the status LCD as `Reserved (Disassemble): <name>`.
 
@@ -84,7 +84,7 @@ When only one assembler is present, or when only assemble or only disassemble wo
 
 ## Excluding assemblers
 
-Tag an assembler with `[Ignore]`, `[Manual]`, or `[Locked]` to keep Crane from touching it. All three tags have identical effect — pick whichever you use for the same purpose elsewhere on the grid.
+Tag an assembler with `[Ignore]`, `[Manual]`, or `[Locked]` to keep Crane from touching it. All three tags have identical effect; pick whichever you use for the same purpose elsewhere on the grid.
 
 Common reasons to exclude:
 
@@ -94,7 +94,7 @@ Common reasons to exclude:
 
 ## Interaction with `[Stock]` containers
 
-Crane does not maintain stock containers — that's [Goose's job](Goose-Stock-Containers). When both scripts run on the same grid, the typical pattern is:
+Crane does not maintain stock containers; that's [Goose's job](Goose-Stock-Containers). When both scripts run on the same grid, the typical pattern is:
 
 - **Goose** routes assembler outputs into `[Stock]` containers (using the same category tags as the rest of your sorting setup).
 - **Crane** counts the grid total (everything Crane can see) when measuring against quotas, so items sitting in stock containers count toward the autocraft target.

@@ -40,23 +40,23 @@ This document details out a wishlist of features for a Space Engineers Inventory
         - O2/H2 Gens, Reactors, Refineries, Irrigation, Weapons (static and turrets) all have the highest priority.  Essentially `[P:00]`
 ## Optional Functionaling
 - **Autofilling Bottles not at 100% before sorting to `[Tools]` or `[Bottles]`**
-- **Implemented in v1 (opt-in via PB CustomData)** — see [Container Balancing](Technical-Architecture-Design#13-container-balancing) on the Architecture page for the full spec.
+- **Implemented in v1 (opt-in via PB CustomData)**: see [Container Balancing](Technical-Architecture-Design#13-container-balancing) on the Architecture page for the full spec.
     - Reactors use an ingots-per-1000L target; gas and weapon classes use a percent-of-inventory-volume target. The script live-merges the keys (default `0`) into `[Goose]` on first parse so they appear with commented hints automatically.
     - Reactor Handling
-        - `reactorUraniumIngotsPer1000L=R` fills each reactor with `(floor(volumeL / 1000) + 1) × R` uranium ingots — the first 1000L earns one full bucket of R, each additional 1000L adds another. `0` (default) disables; suggested `10`. The deprecated `reactorUraniumFillPercent` key is ignored and emits a one-shot deprecation warning.
-        - Detection is by item-acceptance probing — modded reactors that accept `Ingot/Uranium` are picked up automatically.
+        - `reactorUraniumIngotsPer1000L=R` fills each reactor with `(floor(volumeL / 1000) + 1) × R` uranium ingots: the first 1000L earns one full bucket of R, each additional 1000L adds another. `0` (default) disables; suggested `10`. The deprecated `reactorUraniumFillPercent` key is ignored and emits a one-shot deprecation warning.
+        - Detection is by item-acceptance probing; modded reactors that accept `Ingot/Uranium` are picked up automatically.
     - Weapon Handling
         - `weaponAmmoFillPercent=P` (0–100) fills each weapon's inventory to P% of its volume capacity using any ammo magazine the weapon accepts. `0` (default) disables.
         - All accepted ammo magazine types per weapon are detected and cached automatically; modded turrets work without a vanilla-interface whitelist.
     - O2/H2 Generator and Irrigation System Handling
         - `gasIceFillPercent=P` (0–100) fills each gas generator and irrigation system to P% of its volume capacity with Ice. `0` (default) disables.
         - Both vanilla gas generators and modded irrigation systems are detected by item-acceptance probing.
-    - Per-block unit-count override via `[Balance=N]` name tag (e.g. `Big Reactor [Balance=200]`) — replaces the class percent with an exact unit count for that block. Works on all three classes and is honored even when the class percent is `0`.
-    - Per-block opt-out via the `[NoBalance]` name tag (excludes the balancer only — sorter still touches the block). Use the existing `[Ignore]` tag for total exclusion.
-- **Same-Role Container Balancing — Implemented in v1 (opt-in via PB CustomData)** — see [§13.11 Same-role container balancing](Technical-Architecture-Design#1311-same-role-container-balancing-step-8) on the Architecture page.
+    - Per-block unit-count override via `[Balance=N]` name tag (e.g. `Big Reactor [Balance=200]`): replaces the class percent with an exact unit count for that block. Works on all three classes and is honored even when the class percent is `0`.
+    - Per-block opt-out via the `[NoBalance]` name tag (excludes the balancer only; sorter still touches the block). Use the existing `[Ignore]` tag for total exclusion.
+- **Same-Role Container Balancing, Implemented in v1 (opt-in via PB CustomData)**: see [§13.11 Same-role container balancing](Technical-Architecture-Design#1311-same-role-container-balancing-step-8) on the Architecture page.
     - `enableSameRoleBalancing=true` in `[Goose]` redistributes items across non-Stock containers that share a category tag so each `[P:NN]` priority tier holds an equal share per item type.
     - Higher-priority tiers fully pack first; items already sitting in lower-priority tiers are pulled UP into higher-priority tiers when they have room. Overflow only flows DOWN once the upper tier is full.
-    - `[Stock]` containers are NEVER touched — their contents remain governed by the per-item quotas system.
+    - `[Stock]` containers are NEVER touched; their contents remain governed by the per-item quotas system.
     - Off by default. The script live-merges the key into `[Goose]` on first parse so it appears with a commented hint automatically.
 - **OFF by default (v2+)**
     - Refinery Handling

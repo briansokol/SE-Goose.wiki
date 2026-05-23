@@ -20,11 +20,11 @@ Goose manages every block on the **same construct** as the Programmable Block th
 
 There is no block group to configure. If the block is on the same construct and has an inventory, Goose can see it.
 
-Subgrids attached via rotors, pistons, and hinges are included by default — Goose walks every mechanical connection from the PB's grid out to leaf grids. Use `[NoSubgrid]` (below) to prune branches you don't want managed.
+Subgrids attached via rotors, pistons, and hinges are included by default; Goose walks every mechanical connection from the PB's grid out to leaf grids. Use `[NoSubgrid]` (below) to prune branches you don't want managed.
 
 ### Opting blocks out
 
-Add `[Ignore]` or `[Locked]` anywhere in a block's name to remove it from management. The two tags are equivalent — pick whichever reads better in your naming scheme.
+Add `[Ignore]` or `[Locked]` anywhere in a block's name to remove it from management. The two tags are equivalent; pick whichever reads better in your naming scheme.
 
 ```
 Cargo Container [Locked]
@@ -32,7 +32,7 @@ Cargo Container [Locked]
 
 ### Opting out an entire subgrid
 
-Add `[NoSubgrid]` to the **base** of a rotor, piston, or hinge to exclude its top grid — and every grid mechanically downstream of it — from management. The cascade is automatic: nothing past the tagged base is ever scanned.
+Add `[NoSubgrid]` to the **base** of a rotor, piston, or hinge to exclude its top grid (and every grid mechanically downstream of it) from management. The cascade is automatic: nothing past the tagged base is ever scanned.
 
 ```
 Drill Rotor Base [NoSubgrid]
@@ -53,15 +53,15 @@ By default Goose only manages your own ship. To extend management onto a docked 
 Docking Connector A [Federate]
 ```
 
-Federation is **single-side opt-in** — only your `[Federate]` tag matters. The remote ship cannot opt itself in, and you cannot accidentally pull it in by docking to *its* connector. Tag a connector you control.
+Federation is **single-side opt-in**: only your `[Federate]` tag matters. The remote ship cannot opt itself in, and you cannot accidentally pull it in by docking to *its* connector. Tag a connector you control.
 
-Federation is **non-transitive through further connectors**: once Goose admits a docked ship, that ship's own `[Federate]` connectors are ignored, so a third ship docking onto the docked ship is *not* pulled in. Mechanical edges on the docked ship (rotors, pistons, hinges) *are* followed normally — turret subgrids, piston-mounted cargo, and so on are all managed.
+Federation is **non-transitive through further connectors**: once Goose admits a docked ship, that ship's own `[Federate]` connectors are ignored, so a third ship docking onto the docked ship is *not* pulled in. Mechanical edges on the docked ship (rotors, pistons, hinges) *are* followed normally; turret subgrids, piston-mounted cargo, and so on are all managed.
 
 Use `[NoSubgrid]` on the docked ship's mechanical bases if you want to prune specific subtrees there as well.
 
-The whole feature can be turned off with the `enableConnectorFederation` INI key (below). When disabled, every `[Federate]` tag is ignored — useful for quick troubleshooting without untagging connectors.
+The whole feature can be turned off with the `enableConnectorFederation` INI key (below). When disabled, every `[Federate]` tag is ignored, useful for quick troubleshooting without untagging connectors.
 
-## PB CustomData — `[Goose]` section
+## PB CustomData: `[Goose]` section
 
 All script-level configuration lives in a single `[Goose]` section in the PB's CustomData. Goose re-reads this section whenever it changes; you do not need to recompile.
 
@@ -78,7 +78,7 @@ gasIceFillPercent=0
 weaponAmmoFillPercent=0
 enableSameRoleBalancing=false
 
-; Routing overrides — force a specific TypeId into a specific category.
+; Routing overrides: force a specific TypeId into a specific category.
 ; Override.MyObjectBuilder_Datapad=Misc
 ```
 
@@ -96,7 +96,7 @@ enableSameRoleBalancing=false
 | `gasIceFillPercent` | `0` (off) | See [Consumer Balancing](Goose-Consumer-Balancing). 0–100. |
 | `weaponAmmoFillPercent` | `0` (off) | See [Consumer Balancing](Goose-Consumer-Balancing). 0–100. |
 | `enableSameRoleBalancing` | `false` | When `true`, redistributes items across non-Stock containers sharing a category tag so each `[P:NN]` priority tier holds an equal share per item type. Higher-priority tiers fill first; overflow lands in lower tiers. See [§13.11](Technical-Architecture-Design#1311-same-role-container-balancing-step-8). |
-| `Override.<TypeId>` | — | Force a specific item TypeId into a specific category. Value must be one of the category names listed in [Sorting and Categories](Goose-Sorting-and-Categories). |
+| `Override.<TypeId>` | (none) | Force a specific item TypeId into a specific category. Value must be one of the category names listed in [Sorting and Categories](Goose-Sorting-and-Categories). |
 
 Out-of-range fill percents (`gasIceFillPercent`, `weaponAmmoFillPercent`) are clamped to `0..100` and a warning is logged once. Negative `reactorUraniumIngotsPer1000L` values are clamped to `0` with a one-shot warning. The deprecated `reactorUraniumFillPercent` key fires a one-shot deprecation warning and is otherwise ignored.
 

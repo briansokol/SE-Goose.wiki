@@ -1,6 +1,6 @@
 # Blueprint Learning
 
-To queue an item, Crane needs to know which **blueprint** the assembler should use. The blueprint's subtype usually matches the item's subtype — but not always. The classic example is `Construction`: the item is `MyObjectBuilder_Component/Construction`, but the blueprint is `ConstructionComponent`. Crane resolves these mismatches with a three-tier cascade plus passive learning.
+To queue an item, Crane needs to know which **blueprint** the assembler should use. The blueprint's subtype usually matches the item's subtype, but not always. The classic example is `Construction`: the item is `MyObjectBuilder_Component/Construction`, but the blueprint is `ConstructionComponent`. Crane resolves these mismatches with a three-tier cascade plus passive learning.
 
 ## How resolution works
 
@@ -18,7 +18,7 @@ The cascade runs the first time a line becomes active and any time the cache is 
 When an item shows `BlockedNeedsLearn` on the status LCD:
 
 1. Open any assembler that is **in Crane's pool** (in the configured group, not tagged `[Ignore]`/`[Manual]`/`[Locked]`).
-2. Manually queue **one** of the item. Use the assembler's normal blueprint browser; you don't need to queue many — even a count of 1 is enough.
+2. Manually queue **one** of the item. Use the assembler's normal blueprint browser; you don't need to queue many, even a count of 1 is enough.
 3. On its next cycle, Crane scans the assembler's queue, sees a blueprint whose subtype either matches the item's subtype or matches a curated map entry, and stores the mapping.
 
 The next cycle after that, the item's status will flip from `BlockedNeedsLearn` to either `OK` or `Crafting`, and the action log will record `[Crane] Learned blueprint for <key>`.
@@ -36,7 +36,7 @@ Component/InteriorPlate=InteriorPlate
 Component/SteelPlate=SteelPlate
 ```
 
-Crane writes this section on diff only. Your edits to the `[Crane]` section are preserved across writes — Crane splices the blueprints section in/out without touching anything else.
+Crane writes this section on diff only. Your edits to the `[Crane]` section are preserved across writes; Crane splices the blueprints section in/out without touching anything else.
 
 ## Resetting the cache
 
@@ -54,9 +54,9 @@ You don't normally need to do this. Reasons you might:
 
 ## What "needs learning" actually covers
 
-Most vanilla components resolve via the curated map or direct probe — you'll typically only see `NeedsLearn` for:
+Most vanilla components resolve via the curated map or direct probe; you'll typically only see `NeedsLearn` for:
 
 - Modded components with non-obvious blueprint subtypes.
 - A handful of vanilla items whose blueprint subtype has an unusual suffix that isn't in the curated map.
 
-If you find yourself manually teaching the same vanilla item across many saves, consider opening an issue — the curated map can grow.
+If you find yourself manually teaching the same vanilla item across many saves, consider opening an issue; the curated map can grow.

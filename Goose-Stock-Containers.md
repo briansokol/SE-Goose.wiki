@@ -67,13 +67,13 @@ MyObjectBuilder_Component/SteelPlate=100   ; same thing
 
 ## Catalog and hints
 
-Goose remembers every item type it has ever seen on the grid (across save/load) and seeds it as a commented hint line in every stock container's `[Goose]` section. The list grows over time — bring a new ore type onto the grid once and it will appear as `; Ore/<NewSubtype>=0` in every stock container the next rescan.
+Goose remembers every item type it has ever seen on the grid (across save/load) and seeds it as a commented hint line in every stock container's `[Goose]` section. The list grows over time; bring a new ore type onto the grid once and it will appear as `; Ore/<NewSubtype>=0` in every stock container the next rescan.
 
 Goose preserves any line you have made active. The hint list is rebuilt and re-sorted alphabetically on each catalog version change, but active lines (no leading `;`) are merged back in unchanged.
 
 ## Multiple stock containers
 
-You can have many stock containers, each with its own quota set, even for the same item. Goose treats them in priority order — the lowest-priority stock container is filled first, then the next, and so on.
+You can have many stock containers, each with its own quota set, even for the same item. Goose treats them in priority order: the lowest-priority stock container is filled first, then the next, and so on.
 
 A common pattern is a small "ready use" stock at low priority and a deeper "reserve" stock at higher priority:
 

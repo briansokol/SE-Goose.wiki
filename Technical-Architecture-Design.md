@@ -11,7 +11,7 @@ Goose is a Space Engineers Programmable Block script that manages inventory acro
 ## 1. Architectural Principles
 
 - **Bounded per-tick work.** Any step must be able to pause and resume. No step is allowed to assume it runs to completion in a single tick.
-- **Rebuild the transient, persist the learned.** Block lists and inventory snapshots are cheap enough to reconstruct on a timer. Ore yields and similar learned data are not — those go to `Storage`.
+- **Rebuild the transient, persist the learned.** Block lists and inventory snapshots are cheap enough to reconstruct on a timer. Ore yields and similar learned data are not; those go to `Storage`.
 - **Wrap state, iterate primitives.** Blocks that carry per-block behavior or persistent state get wrapper classes; blocks that are operated on uniformly stay as raw SE interfaces in typed lists.
 - **Subsystems are partial-class files.** Each subsystem lives in its own `Program.Xxx.cs` partial so the entry-point file stays small and subsystem boundaries are visible in the file tree.
 - **MyIni everywhere for configuration.** PB and per-block config under `[Goose]`. Persistent learned data under `[Goose.Learned]` in `Storage`. No bespoke text formats.
@@ -54,8 +54,8 @@ Each tick, `Main` calls `StepRunner.Tick()`, which **pumps the work iterator rep
 
 1. If no live enumerator, create one from the current step's factory.
 2. Call `enumerator.MoveNext()`.
-3. If `MoveNext` returns `false`, the step is finished — dispose, clear the enumerator, advance the step index (wrap to 0 at end of list), and end the tick (the next tick starts the next step fresh).
-4. If `MoveNext` returns `true`, the step yielded — keep the enumerator. If `BudgetExceeded()` is now true, end the tick; otherwise loop back to step 2 immediately. A `YieldReason.ChunkBoundary` no longer costs a full tick of latency — only a `BudgetHit` (or hard-cap) actually ends the tick.
+3. If `MoveNext` returns `false`, the step is finished: dispose, clear the enumerator, advance the step index (wrap to 0 at end of list), and end the tick (the next tick starts the next step fresh).
+4. If `MoveNext` returns `true`, the step yielded: keep the enumerator. If `BudgetExceeded()` is now true, end the tick; otherwise loop back to step 2 immediately. A `YieldReason.ChunkBoundary` no longer costs a full tick of latency; only a `BudgetHit` (or hard-cap) actually ends the tick.
 5. Any exception inside `MoveNext` is caught, logged with `step.Name`, the enumerator is discarded, and the step index advances. The failing step does **not** retry in a tight loop.
 
 ### 2.3 Instruction budget
@@ -67,13 +67,13 @@ bool BudgetExceeded()
     => Runtime.CurrentInstructionCount > Config.InstructionBudgetFraction * Runtime.MaxInstructionCount;
 ```
 
-`InstructionBudgetFraction` defaults to `0.8` — most of what the script is allowed to consume in a tick, leaving roughly 20% headroom for other scripts on the same construct and for Space Engineers' own work. Step bodies call `BudgetExceeded()` at loop seams and `yield return YieldReason.BudgetHit` when it fires. Lower it via `budgetFraction=` in PB CustomData if other scripts on the construct need more headroom.
+`InstructionBudgetFraction` defaults to `0.8`, most of what the script is allowed to consume in a tick, leaving roughly 20% headroom for other scripts on the same construct and for Space Engineers' own work. Step bodies call `BudgetExceeded()` at loop seams and `yield return YieldReason.BudgetHit` when it fires. Lower it via `budgetFraction=` in PB CustomData if other scripts on the construct need more headroom.
 
 Steps may also yield at explicit chunk boundaries (e.g. every N containers processed) with `YieldReason.ChunkBoundary` even when the budget isn't stressed, so a single tick never monopolizes the schedule.
 
 ### 2.4 Step list
 
-Order is significant — later steps depend on state produced by earlier ones. Exact grouping is a subsystem concern.
+Order is significant; later steps depend on state produced by earlier ones. Exact grouping is a subsystem concern.
 
 | # | Step | Subsystem | v1? |
 |---|---|---|---|
@@ -97,7 +97,7 @@ The step list lives in one place (the dispatcher's init) so its order and member
 
 ### 2.5 Error boundary
 
-The dispatcher's try/catch around `MoveNext` is the **only** place step-level exceptions are caught. Subsystems do not need internal try/catch except when they want to suppress a specific expected failure. The logger receives step name, exception type, and message — not a stack trace (too expensive and the PB environment scrubs most frames anyway).
+The dispatcher's try/catch around `MoveNext` is the **only** place step-level exceptions are caught. Subsystems do not need internal try/catch except when they want to suppress a specific expected failure. The logger receives step name, exception type, and message, not a stack trace (too expensive and the PB environment scrubs most frames anyway).
 
 No "N consecutive errors → halt" behavior. Logging is enough; the user sees failures on the warnings surface and decides what to do.
 
@@ -123,13 +123,13 @@ Block lists are cached between rescans. A rescan is triggered by:
 
 Every access to a cached block validates `block != null && !block.Closed && block.IsSameConstructAs(Me)` before use; stale entries are dropped in place. This tolerates destroyed or detached blocks without waiting for the next scheduled rescan.
 
-The scope set (the grid IDs the script considers in-scope, distinct from the block list) is recomputed by dispatcher step 0 (`RebuildScope`). A cheap FNV-1a hash over mechanical attach state, connector dock state, and the `[NoSubgrid]` / `[Federate]` tags runs every tick; when it differs from the stored hash, a full rebuild is triggered. The interval rescan (`rescanIntervalTicks`, default 600) is the safety net for things the hash misses — modded blocks not enumerated through the cached raw lists, and new blocks built between rebuilds.
+The scope set (the grid IDs the script considers in-scope, distinct from the block list) is recomputed by dispatcher step 0 (`RebuildScope`). A cheap FNV-1a hash over mechanical attach state, connector dock state, and the `[NoSubgrid]` / `[Federate]` tags runs every tick; when it differs from the stored hash, a full rebuild is triggered. The interval rescan (`rescanIntervalTicks`, default 600) is the safety net for things the hash misses: modded blocks not enumerated through the cached raw lists, and new blocks built between rebuilds.
 
 ### 3.3 Config loading
 
 `[Goose]` section on PB CustomData is parsed via `MyIni` at startup and on each rescan. Per-block config (stock container quotas, display surface roles, exclusions) is parsed when that block is first seen after a rescan. Parsing results are stored on the block's wrapper (if any) or in a side dictionary keyed by the block.
 
-Parse failures do not abort the rescan — they log a warning for that specific block and the block is skipped.
+Parse failures do not abort the rescan; they log a warning for that specific block and the block is skipped.
 
 ### 3.4 Persistence
 
@@ -142,7 +142,7 @@ Parse failures do not abort the rescan — they log a warning for that specific 
 oreyield.<OreTypeId>.<IngotTypeId> = <ratio>
 ```
 
-Learned data is rebuilt over time from observation. Loss of `Storage` (server restart corruption, etc.) is not fatal — the script re-learns.
+Learned data is rebuilt over time from observation. Loss of `Storage` (server restart corruption, etc.) is not fatal; the script re-learns.
 
 ---
 
@@ -158,7 +158,7 @@ Wrapper classes exist **only** for blocks that carry non-trivial per-block state
 | `DisplaySurface` | `IMyTextSurface` | Owns role (status / log / level / inventory), scroll cursor, last-draw hash |
 | `ManagedRefinery` (v2, optional) | `IMyRefinery` | Only if/when ore-yield learning is implemented; until then, refineries are raw |
 
-Wrappers hold a reference to their underlying block and a small amount of cached-across-cycles state. They do **not** own the subsystem logic — a `StockContainer` doesn't know how to run a sort cycle; the sorting step reads from and writes to `StockContainer` instances.
+Wrappers hold a reference to their underlying block and a small amount of cached-across-cycles state. They do **not** own the subsystem logic; a `StockContainer` doesn't know how to run a sort cycle; the sorting step reads from and writes to `StockContainer` instances.
 
 ### 4.2 Raw typed lists
 
@@ -220,29 +220,29 @@ Mixed: **role via tags in block names, quantitative config via `[Goose]` MyIni i
 
 Both are matched by case-sensitive substring scan against `CustomName`.
 
-**Category tags (v1, 12 categories — bare words):** `Ingots`, `Ores`, `Components`, `Prototech`, `Tools`, `Weapons`, `Ammo`, `Consumables`, `Ingredients`, `Meals`, `Seeds`, `Misc`
+**Category tags (v1, 12 categories, bare words):** `Ingots`, `Ores`, `Components`, `Prototech`, `Tools`, `Weapons`, `Ammo`, `Consumables`, `Ingredients`, `Meals`, `Seeds`, `Misc`
 
 Examples that route ingots to a container: `Cargo Ingots`, `Ingots Bin`, `Forward Ingots Storage`.
 
 **Operator and special tags (bracketed):**
-- `[Stock]` — per-container quota list in CustomData (see §6.2).
-- `[P:NN]` — priority in the container name. Lower number = higher priority. `[P:01]` is highest, `[P:99]` lowest. No tag = default priority 100.
-- `[Ignore]` and `[Locked]` — script does not access the block at all (rescan filter excludes it). Functionally identical in v1; `[Locked]` is the spelling players tend to use for blocks they have manually locked.
-- `[NoSubgrid]` (rotor / piston / hinge **base** only) — excludes the base's top grid from the scope BFS, which transitively excludes every grid mechanically downstream. The base block itself is still managed (it's on the PB's grid or another in-scope grid); only the cascade past it is pruned. Read by `RebuildScope` from `CustomName`; honored by `BuildScope` as a `continue` before enqueueing the top grid.
-- `[Federate]` (connector on the **PB grid** only) — admits the remote (`OtherConnector.CubeGrid`) of a currently-locked connector into the scope set. Single-side opt-in: only the PB-grid side's tag is consulted. Non-transitive through further connectors — `BuildScope` only walks `ConnectorEdge` entries whose `OwnerGridId == rootGridId`, so a docked ship's own `[Federate]` connectors are ignored. Mechanical edges on the docked ship are followed normally, so its rotor / piston / hinge subgrids are still managed. Master kill-switch: `[Goose].enableConnectorFederation` (default `true`).
-- `[NoBalance]` — opts the block out of the balancer (§13) only. The sorter still iterates it as a normal generic container. Use `[Ignore]` if you want the script to leave the block alone entirely.
-- `[Balance=N]` (consumer blocks only) — per-block override of the class target with a unit count, e.g. `Big Reactor [Balance=200]` fills exactly 200 Uranium ingots regardless of `reactorUraniumIngotsPer1000L`. Works on reactors, gas / irrigation blocks (Ice units), and weapons (total magazine count). Tagged blocks bypass the class enable check, so a `[Balance=N]`-tagged block runs even when its class target is 0.
-- `[Type/Subtype:Value]` (stock containers only) — inline per-item quota override, e.g. `[Ingot/Iron:100M]`. Mirrors CustomData quota grammar; takes precedence over CustomData on conflict. See §6.2.
+- `[Stock]`: per-container quota list in CustomData (see §6.2).
+- `[P:NN]`: priority in the container name. Lower number = higher priority. `[P:01]` is highest, `[P:99]` lowest. No tag = default priority 100.
+- `[Ignore]` and `[Locked]`: script does not access the block at all (rescan filter excludes it). Functionally identical in v1; `[Locked]` is the spelling players tend to use for blocks they have manually locked.
+- `[NoSubgrid]` (rotor / piston / hinge **base** only): excludes the base's top grid from the scope BFS, which transitively excludes every grid mechanically downstream. The base block itself is still managed (it's on the PB's grid or another in-scope grid); only the cascade past it is pruned. Read by `RebuildScope` from `CustomName`; honored by `BuildScope` as a `continue` before enqueueing the top grid.
+- `[Federate]` (connector on the **PB grid** only): admits the remote (`OtherConnector.CubeGrid`) of a currently-locked connector into the scope set. Single-side opt-in: only the PB-grid side's tag is consulted. Non-transitive through further connectors; `BuildScope` only walks `ConnectorEdge` entries whose `OwnerGridId == rootGridId`, so a docked ship's own `[Federate]` connectors are ignored. Mechanical edges on the docked ship are followed normally, so its rotor / piston / hinge subgrids are still managed. Master kill-switch: `[Goose].enableConnectorFederation` (default `true`).
+- `[NoBalance]`: opts the block out of the balancer (§13) only. The sorter still iterates it as a normal generic container. Use `[Ignore]` if you want the script to leave the block alone entirely.
+- `[Balance=N]` (consumer blocks only): per-block override of the class target with a unit count, e.g. `Big Reactor [Balance=200]` fills exactly 200 Uranium ingots regardless of `reactorUraniumIngotsPer1000L`. Works on reactors, gas / irrigation blocks (Ice units), and weapons (total magazine count). Tagged blocks bypass the class enable check, so a `[Balance=N]`-tagged block runs even when its class target is 0.
+- `[Type/Subtype:Value]` (stock containers only): inline per-item quota override, e.g. `[Ingot/Iron:100M]`. Mirrors CustomData quota grammar; takes precedence over CustomData on conflict. See §6.2.
 
 **Display surfaces (v2+):** `[GooseStatus]`, `[GooseLog]`, `[GooseLevel]`, `[GooseInventory]`
 
-**Multi-category containers** (e.g. `Cargo Ingots Ores`) are added to every matching category bucket — equal treatment, first-match-wins iteration order at routing time.
+**Multi-category containers** (e.g. `Cargo Ingots Ores`) are added to every matching category bucket: equal treatment, first-match-wins iteration order at routing time.
 
 **Note:** Earlier drafts of this doc proposed a 9-tag set with `[Ore]`, `[Ingot]`, etc. (singular, bracketed) and `[NoGoose]` / `[NoSort]` as exclusion tags. The 11-category plural taxonomy from the functional design supersedes that, and category tags are bare words rather than bracketed (smoke-test feedback). `[Ignore]` / `[Locked]` operator tags from the functional design replace `[NoGoose]` / `[NoSort]`.
 
 ### 6.2 `[Goose]` section in CustomData
 
-- **PB CustomData** — master configuration. v1 keys:
+- **PB CustomData**: master configuration. v1 keys:
   ```
   [Goose]
   rescanIntervalTicks=600
@@ -262,7 +262,7 @@ Examples that route ingots to a container: `Cargo Ingots`, `Ingots Bin`, `Forwar
 
   **Live-merge:** the script appends any of the four balancer-related keys that are missing from `[Goose]` with their default value and a commented hint, on the first parse after they are absent. Existing keys and user comments are preserved untouched.
 
-- **Stock container CustomData** — per-item quotas. Keys are item SubtypeId; values use a single-letter suffix (case-insensitive) to choose the mode:
+- **Stock container CustomData**: per-item quotas. Keys are item SubtypeId; values use a single-letter suffix (case-insensitive) to choose the mode:
   ```
   [Goose]
   SteelPlate=100        ; Exact: target 100, push excess away
@@ -272,9 +272,9 @@ Examples that route ingots to a container: `Cargo Ingots`, `Ingots Bin`, `Forwar
   ```
   Suffix `M`/`m` → Minimum, `L`/`l` → Limiter, no suffix → Exact, `All` literal → All. Container priority is set via `[P:NN]` in the **block name**, not in CustomData.
 
-  **Name-tag quota overrides.** Stock-container quotas may also be set inline in the block name using `[Type/Subtype:Value]` tokens — for example, `Cargo Stock [Stock] [Ingot/Iron:100M] [Component/SteelPlate:50]`. The value half mirrors CustomData (bare integer = Exact, `M` = Minimum, `L` = Limiter, `All` = uncapped). When a name tag and a CustomData entry both target the same item, the **name tag wins silently** — the CustomData document is left untouched and the auto-template (commented "Observed items" lines) is unaware of name tags. Whitespace inside the brackets and around the colon is tolerated. A bracketed token without both `/` and `:` is not a quota tag and is skipped silently, so `[Stock]`, `[P:NN]`, `[Ignore]`, and bare category tags don't collide. A token containing both `/` and `:` that fails to parse fires a one-shot warning.
+  **Name-tag quota overrides.** Stock-container quotas may also be set inline in the block name using `[Type/Subtype:Value]` tokens, for example, `Cargo Stock [Stock] [Ingot/Iron:100M] [Component/SteelPlate:50]`. The value half mirrors CustomData (bare integer = Exact, `M` = Minimum, `L` = Limiter, `All` = uncapped). When a name tag and a CustomData entry both target the same item, the **name tag wins silently**; the CustomData document is left untouched and the auto-template (commented "Observed items" lines) is unaware of name tags. Whitespace inside the brackets and around the colon is tolerated. A bracketed token without both `/` and `:` is not a quota tag and is skipped silently, so `[Stock]`, `[P:NN]`, `[Ignore]`, and bare category tags don't collide. A token containing both `/` and `:` that fails to parse fires a one-shot warning.
 
-- **Display surface CustomData** (v2+, when displays ship) — which surface index maps to which role:
+- **Display surface CustomData** (v2+, when displays ship): which surface index maps to which role:
   ```
   [Goose]
   surface.0 = Status
@@ -293,9 +293,9 @@ See §3.4. Separate `[Goose.Learned]` section keeps user-facing config (CustomDa
 
 ### 7.1 Log channels
 
-- **Action log** — ring buffer of the last N human-readable events (default 48). Rendered on `[GooseLog]` surfaces.
-- **Warnings** — distinct list, deduplicated by message, surfaced on `[GooseStatus]` and in a section of `[GooseLog]` if present.
-- **Step-failure log** — subset of warnings tagged with the failing step name (for diagnostic display).
+- **Action log**: ring buffer of the last N human-readable events (default 48). Rendered on `[GooseLog]` surfaces.
+- **Warnings**: distinct list, deduplicated by message, surfaced on `[GooseStatus]` and in a section of `[GooseLog]` if present.
+- **Step-failure log**: subset of warnings tagged with the failing step name (for diagnostic display).
 
 All three are fields on `Program`, reused across cycles. The logger does not call `Echo` during normal operation; `Echo` is reserved for responses to user arguments.
 
@@ -303,7 +303,7 @@ All three are fields on `Program`, reused across cycles. The logger does not cal
 
 `DisplaySurface` instances encapsulate one rendered role each. The display step iterates them and, for each, calls the role-specific renderer (e.g. `RenderStatus(surface)`). Renderers use a single `MySpriteDrawFrame` per surface and yield at surface boundaries so a long list of LCDs doesn't blow the budget.
 
-Renderers are expected to be idempotent and cheap — they read from already-computed state (totals, warnings, stock container summaries) rather than recomputing.
+Renderers are expected to be idempotent and cheap; they read from already-computed state (totals, warnings, stock container summaries) rather than recomputing.
 
 ---
 
@@ -311,13 +311,13 @@ Renderers are expected to be idempotent and cheap — they read from already-com
 
 User arguments are parsed via `MyCommandLine` in `Main`. A `Dictionary<string, Action<MyCommandLine>>` maps command names to handlers. Arguments that change persistent behavior (toggles, learning triggers) update the config object and mark it dirty; the next rescan picks up the change.
 
-Initial command surface (names tentative — subsystem specs will finalize):
+Initial command surface (names tentative; subsystem specs will finalize):
 
-- `rescan` — force an immediate rescan on the next tick
-- `reset-learned` — clear `[Goose.Learned]` from Storage
-- `reset-scope` — clear the in-scope grid set and force a full BFS rebuild on the next tick (in-game troubleshooting for federation / subgrid scope issues)
-- `pause` / `resume` — suspend / restart the step runner
-- `debug <on|off>` — verbose logging toggle
+- `rescan`: force an immediate rescan on the next tick
+- `reset-learned`: clear `[Goose.Learned]` from Storage
+- `reset-scope`: clear the in-scope grid set and force a full BFS rebuild on the next tick (in-game troubleshooting for federation / subgrid scope issues)
+- `pause` / `resume`: suspend / restart the step runner
+- `debug <on|off>`: verbose logging toggle
 
 ---
 
@@ -344,9 +344,9 @@ Architecture choices above are sized to support the following features across su
 - ✅ Excess drain back to category containers
 - ✅ Per-block opt-out via `[NoBalance]` name tag
 - ✅ Live-merge of balancer keys into PB CustomData (default 0, commented hints)
-- ✅ Detection by item-acceptance probing — modded reactors / generators / weapons work without a vanilla-interface whitelist
+- ✅ Detection by item-acceptance probing; modded reactors / generators / weapons work without a vanilla-interface whitelist
 - ✅ Auto-disable each balanced block's `UseConveyor` toggle so the in-game auto-pull doesn't fight the balancer
-- ✅ Proportional fill under scarcity — when supply is short, every untagged block of a kind fills to the same fraction of its own volume; tagged blocks reserve their full count first
+- ✅ Proportional fill under scarcity: when supply is short, every untagged block of a kind fills to the same fraction of its own volume; tagged blocks reserve their full count first
 - v2+: Modded fuel/control items beyond `Ingot/Uranium` and `Ore/Ice`
 
 **Display**
@@ -370,7 +370,7 @@ Features not in v1 scope but not precluded by the architecture: cross-grid IGC m
 
 Because SE programmable-block scripts cannot be unit-tested outside the game, verification is in-game:
 
-1. `dotnet build Goose.csproj -c Debug` — must compile with zero warnings under `<LangVersion>6</LangVersion>`.
+1. `dotnet build Goose.csproj -c Debug`: must compile with zero warnings under `<LangVersion>6</LangVersion>`.
 2. Load the built script into a PB on a test grid containing at least one of each managed block type.
 3. Confirm the step runner advances through the step list (visible on `[GooseLog]`).
 4. Introduce a deliberate exception in a step and confirm it logs and the dispatcher advances rather than halting.
@@ -419,11 +419,11 @@ Not implemented in v1. The script ignores `[ALLOW]` tags and treats only the loc
 These are real PB API quirks that bit the v1 implementer; future contributors should be aware.
 
 - **`MyFixedPoint` cast from `long` is ambiguous.** `MyFixedPoint` defines explicit operators from `int`, `float`, `double` but not from `long` directly, and the implicit `long → int / float / double` choice is ambiguous. Cast through `double` first: `(MyFixedPoint)(double)remaining`.
-- **`IMyInventory.TransferItemTo` 4-argument form is ambiguous.** The signature is `bool TransferItemTo(IMyInventory destination, int sourceItemIndex, int? destItemIndex = null, bool? stackIfPossible = null, MyFixedPoint? amount = null)`. Calling `TransferItemTo(dst, i, true, amount)` (4 args) maps `true` to `int? destItemIndex`, which fails to compile (`CS1503`). Use the 5-argument form `TransferItemTo(dst, i, null, true, amount)` — `null` for `destItemIndex` means auto-place.
+- **`IMyInventory.TransferItemTo` 4-argument form is ambiguous.** The signature is `bool TransferItemTo(IMyInventory destination, int sourceItemIndex, int? destItemIndex = null, bool? stackIfPossible = null, MyFixedPoint? amount = null)`. Calling `TransferItemTo(dst, i, true, amount)` (4 args) maps `true` to `int? destItemIndex`, which fails to compile (`CS1503`). Use the 5-argument form `TransferItemTo(dst, i, null, true, amount)`; `null` for `destItemIndex` means auto-place.
 
 ### 12.7 Warning eviction
 
-`LogWarningOnce(key, msg)` adds the message to the warnings list (deduplicated by message text, with FIFO eviction at the cap). At the start of every full step cycle, `ResetOneShotWarnings` clears both the per-cycle key set AND removes the corresponding messages from the warnings list. Consequence: a warning logged via `LogWarningOnce` only stays visible while its underlying condition still triggers — once the user resolves it (e.g. by tagging a container for the missing category), the warning disappears within one cycle.
+`LogWarningOnce(key, msg)` adds the message to the warnings list (deduplicated by message text, with FIFO eviction at the cap). At the start of every full step cycle, `ResetOneShotWarnings` clears both the per-cycle key set AND removes the corresponding messages from the warnings list. Consequence: a warning logged via `LogWarningOnce` only stays visible while its underlying condition still triggers; once the user resolves it (e.g. by tagging a container for the missing category), the warning disappears within one cycle.
 
 Persistent warnings (`LogError`, parse-failure messages via plain `LogWarning`) are not tracked in this set and remain visible across cycles. The two paths must use different message text (otherwise the persistent message gets evicted along with the transient one).
 
@@ -432,7 +432,7 @@ Persistent warnings (`LogError`, parse-failure messages via plain `LogWarning`) 
 Captured from v1 code review for v2 attention:
 
 - `MoveAllOfType` currently returns `bool`; `TryMove` therefore performs two `GetCurrentAmount` walks (before / after) per move to recover the actual delta. Changing `MoveAllOfType`'s signature to `long moved` would let `TryMove` become a thin wrapper that needs no extra walk.
-- Layer 1 of `PullItemFromSources` skips `Minimum`-mode source quotas — a `Minimum=100` source holding 200 will not donate the 100 surplus. This matches the spec ("Minimum means *don't drain below*, not *share excess*") but a one-line code comment is worth adding.
+- Layer 1 of `PullItemFromSources` skips `Minimum`-mode source quotas: a `Minimum=100` source holding 200 will not donate the 100 surplus. This matches the spec ("Minimum means *don't drain below*, not *share excess*") but a one-line code comment is worth adding.
 
 ---
 
@@ -447,8 +447,8 @@ The fuel item types are hardcoded for v1. Reactors use an ingots-per-1000L targe
 | Class | Item type | PB key | Target semantics | Default |
 |---|---|---|---|---|
 | Reactor | `Ingot/Uranium` | `reactorUraniumIngotsPer1000L` | Uranium ingots per 1000L of inventory volume; target = `(floor(volumeL / 1000) + 1) × ratio` (first 1000L earns one bucket, each additional 1000L adds another) | `0` |
-| Gas | `Ore/Ice` | `gasIceFillPercent` | Volume-percent target (0–100) — fill each gas / irrigation block to this fraction of its volume capacity with Ice | `0` |
-| Weapon | any accepted `AmmoMagazine/*` subtype | `weaponAmmoFillPercent` | Volume-percent target (0–100) — fill each weapon to this fraction of its inventory volume | `0` |
+| Gas | `Ore/Ice` | `gasIceFillPercent` | Volume-percent target (0–100): fill each gas / irrigation block to this fraction of its volume capacity with Ice | `0` |
+| Weapon | any accepted `AmmoMagazine/*` subtype | `weaponAmmoFillPercent` | Volume-percent target (0–100): fill each weapon to this fraction of its inventory volume | `0` |
 
 A `0` value disables that class entirely, so the feature is opt-in and adding the balancer to an existing grid is a no-op until the user sets at least one non-zero value. Negative values for `reactorUraniumIngotsPer1000L` are clamped to `0` (warning key `balancer:bad-ratio:reactorUraniumIngotsPer1000L`); out-of-range `gasIceFillPercent` / `weaponAmmoFillPercent` values are clamped to 0–100 (warning key `balancer:bad-percent:<key>`). The deprecated `reactorUraniumFillPercent` key is silently ignored after a one-shot deprecation warning.
 
@@ -473,9 +473,9 @@ Tagged blocks bypass the class enable check, so a `[Balance=N]` reactor is balan
 | `Reactor` | `Ingot/Uranium` | `Component/SteelPlate` |
 | `Gas` | `Ore/Ice` | `Component/SteelPlate` |
 | `Weapon` | *any* known `AmmoMagazine/*` | `Component/SteelPlate` |
-| `None` | (no match, or the block is a generic cargo container that accepts SteelPlate) | — |
+| `None` | (no match, or the block is a generic cargo container that accepts SteelPlate) | - |
 
-Probe precedence is Reactor → Gas → Weapon → None. The control item (`Component/SteelPlate`) rejects generic cargo containers — a real cargo container accepts SteelPlate, but a reactor or weapon does not — so a single positive probe is unambiguous.
+Probe precedence is Reactor → Gas → Weapon → None. The control item (`Component/SteelPlate`) rejects generic cargo containers (a real cargo container accepts SteelPlate, but a reactor or weapon does not), so a single positive probe is unambiguous.
 
 For weapons, the *accepted* magazine subtypes are cached on the entry so the balance step does not re-probe each tick. The candidate ammo list combines a vanilla seed list (NATO 25 mm, NATO 5.56 mm, missiles, autocannon, medium- and large-calibre) with every `AmmoMagazine/*` entry in `_knownItems`, so modded magazines are picked up after the catalog has seen one.
 
@@ -483,7 +483,7 @@ The probing approach intentionally avoids a vanilla-interface whitelist. Modded 
 
 ### 13.3 Balance algorithm
 
-`StepBalanceConsumers` runs three sub-passes per cycle: reactors first, then gas, then weapons. Class order is intentional — under scarcity, critical-power demand wins. Inside each class, blocks are processed in `_entryByBlock` iteration order; fill-in-order under scarcity is the documented v1 behaviour.
+`StepBalanceConsumers` runs three sub-passes per cycle: reactors first, then gas, then weapons. Class order is intentional: under scarcity, critical-power demand wins. Inside each class, blocks are processed in `_entryByBlock` iteration order; fill-in-order under scarcity is the documented v1 behaviour.
 
 `BalanceConsumersOfKind` dispatches per block based on the block's tag state and class:
 
@@ -493,7 +493,7 @@ The probing approach intentionally avoids a vanilla-interface whitelist. Modded 
 | **Untagged Reactor** | Count-based fill to `ComputeReactorIngotTarget(MaxVolume, ratio) × factor` ingots | Skip |
 | **Untagged Gas / Weapon** | Percent-of-volume fill to class percent | Skip |
 
-**Count-based path (tagged blocks).** For reactor and gas, compare `GetCurrentAmount(item)` against `N`; pull from any other entry until the count matches, or push excess to the relevant category container. For weapons, sum the magazine count across `entry.AcceptedAmmo`, pull/push to match `N` total magazines (push iterates in-inventory items oldest-stack-first, scaled to bulk transfers). Cross-consumer transfers are intentional — a `[Balance=200]` reactor and a `[Balance=100]` reactor naturally redistribute Uranium when one is over-target and the other is under.
+**Count-based path (tagged blocks).** For reactor and gas, compare `GetCurrentAmount(item)` against `N`; pull from any other entry until the count matches, or push excess to the relevant category container. For weapons, sum the magazine count across `entry.AcceptedAmmo`, pull/push to match `N` total magazines (push iterates in-inventory items oldest-stack-first, scaled to bulk transfers). Cross-consumer transfers are intentional: a `[Balance=200]` reactor and a `[Balance=100]` reactor naturally redistribute Uranium when one is over-target and the other is under.
 
 **Percent-of-volume path (untagged gas / weapon blocks).** Compute `targetVolume = ComputeFillTargetVolume(inv.MaxVolume, classPercent) * factor`, where `factor` is the proportional-fill factor from §13.4. Then bulk-pull from any source until `inv.CurrentVolume >= targetVolume`, or bulk-push back to category-tagged routes when over target. Both directions use a probe-then-bulk pattern (measure per-unit volume on the first transfer, cache it, then compute the remaining headroom in units and pass that as the `TryMove` `maxAmount`) so a small-unit fill (e.g. Ice at ~0.00037 m^3/unit) doesn't loop tens of thousands of times against the 50K instruction budget.
 
@@ -515,17 +515,17 @@ The factor is computed once per kind per cycle in `ComputeFactorForKind`, with t
 factor = clamp((supplyVolume - taggedReservedVolume) / untaggedDemandVolume, 0, 1)
 ```
 
-Tagged blocks (`[Balance=N]`) are *reserved their full count* from the supply pool before the factor is computed, so the scaling only applies to untagged blocks. A tagged block whose reservation alone exceeds total supply still gets best-effort first-come fill from the supply, but the factor for untagged blocks in that case is 0 and they get nothing — explicit per-block intent always wins over class-wide fairness.
+Tagged blocks (`[Balance=N]`) are *reserved their full count* from the supply pool before the factor is computed, so the scaling only applies to untagged blocks. A tagged block whose reservation alone exceeds total supply still gets best-effort first-come fill from the supply, but the factor for untagged blocks in that case is 0 and they get nothing; explicit per-block intent always wins over class-wide fairness.
 
-For weapons, indivisible-magazine units make the proportional math naturally produce "5 weapons get 1 magazine, 5 get 0" when supply is half of demand — the volume-fill loop overshoots a fractional target by one whole magazine, exhausting the supply.
+For weapons, indivisible-magazine units make the proportional math naturally produce "5 weapons get 1 magazine, 5 get 0" when supply is half of demand; the volume-fill loop overshoots a fractional target by one whole magazine, exhausting the supply.
 
 **Cache lifecycle.** `_balanceVolumeCache` is persistent across cycles, not cleared at the start of each balance pass. The factor needs per-unit volume *before* any transfer in the cycle, and the cache is only populated when a transfer actually happens. The first cycle ever (cold cache) falls back to `factor = 1.0` (no scaling) and behaves like the pre-iter-4 first-come fill; subsequent cycles compute the factor accurately. This is a one-time bootstrapping difference, not a steady-state issue.
 
-For weapons, supply is summed by walking every managed inventory and totaling magazine `amount * volPerUnit` for any `AmmoMagazine/*` whose volPerUnit is in the cache. Magazines whose volPerUnit hasn't been measured yet are skipped (they conservatively understate supply, biasing the factor downward, which is safe). Tagged-reservation for weapons converts tag count to volume via the average cached AmmoMagazine volPerUnit — an approximation that's close enough for the typical case where most weapons accept the same magazine type.
+For weapons, supply is summed by walking every managed inventory and totaling magazine `amount * volPerUnit` for any `AmmoMagazine/*` whose volPerUnit is in the cache. Magazines whose volPerUnit hasn't been measured yet are skipped (they conservatively understate supply, biasing the factor downward, which is safe). Tagged-reservation for weapons converts tag count to volume via the average cached AmmoMagazine volPerUnit, an approximation that's close enough for the typical case where most weapons accept the same magazine type.
 
 ### 13.5 UseConveyor auto-disable
 
-Reactors, gas generators, irrigation systems, and weapons all expose a `UseConveyor` terminal property that lets the block auto-pull what it needs from the conveyor system on its own. Left enabled, this fights the balancer's pull/push logic — the block re-pulls immediately after the balancer pushes excess out, or insists on its own internal target while the balancer is trying to drain to a different target.
+Reactors, gas generators, irrigation systems, and weapons all expose a `UseConveyor` terminal property that lets the block auto-pull what it needs from the conveyor system on its own. Left enabled, this fights the balancer's pull/push logic: the block re-pulls immediately after the balancer pushes excess out, or insists on its own internal target while the balancer is trying to drain to a different target.
 
 `StepCategorizeConsumers` disables `UseConveyor` on every block the balancer will act on this cycle. The decision is gated by the pure-static predicate `WillBlockBeBalanced(kind, tagCount, classActivator)`:
 
@@ -554,15 +554,15 @@ Blocks tagged `[NoBalance]` have their `ConsumerKind` forced to `None` by the ca
 A user-facing distinction worth surfacing in any future doc:
 
 - **`[NoBalance]`** excludes the block from the balancer only. The sorter still iterates it as a generic container. Use this when the consumer-detection probing mis-classifies a normal cargo container as a consumer and you want it to keep participating in normal sort.
-- **`[Ignore]`** (existing) makes `IsManaged` return false during rescan, so the block is invisible to the entire script — sorter, balancer, and stock-fulfill all skip it. Use this when you have hand-loaded a reactor with extra Uranium and don't want anything to touch it.
+- **`[Ignore]`** (existing) makes `IsManaged` return false during rescan, so the block is invisible to the entire script: sorter, balancer, and stock-fulfill all skip it. Use this when you have hand-loaded a reactor with extra Uranium and don't want anything to touch it.
 
 ### 13.8 Out of scope for v1
 
 Captured here so future contributors don't re-litigate:
 
 - **Modded fuel / control items** beyond `Ingot/Uranium` and `Ore/Ice`. A modded thorium reactor is detected as a `Reactor` consumer (its inventory accepts Uranium and rejects SteelPlate), but only its Uranium slot is balanced; thorium passes through untouched.
-- **Per-item fine-grained class config** (e.g. `Ingot/Uranium=100` line under `[Goose]` to scope a class to a specific item subtype). Per-block overrides via `[Balance=N]` are supported (iter 2), but per-item-type class config is rejected — the three class-scalar percent keys plus the per-block tag are the full configuration surface.
-- **Round-robin distribution under scarcity.** v1 fills in iteration order — three untagged reactors at 80% fill on a grid with 250 Uranium total ends with the first two reactors fully fueled and the third partial, not all three at the same fraction.
+- **Per-item fine-grained class config** (e.g. `Ingot/Uranium=100` line under `[Goose]` to scope a class to a specific item subtype). Per-block overrides via `[Balance=N]` are supported (iter 2), but per-item-type class config is rejected; the three class-scalar percent keys plus the per-block tag are the full configuration surface.
+- **Round-robin distribution under scarcity.** v1 fills in iteration order: three untagged reactors at 80% fill on a grid with 250 Uranium total ends with the first two reactors fully fueled and the third partial, not all three at the same fraction.
 - **Refinery input feeding.** Wiki §9 already lists this as separate v2+ Production work.
 - **Cross-grid (connector) balancing.** Inherits the same-construct rule from `IsManaged`.
 
@@ -579,7 +579,7 @@ Captured here so future contributors don't re-litigate:
 | `Goose.Tests/BlocksTests.cs` | Theory tests for `ParseBalanceTagCount`. |
 | `Goose.Tests/ConfigTests.cs` | Theories for `ClampPercent`. |
 
-### 13.10 Test gotcha — `MyItemType` ctor and the test runner
+### 13.10 Test gotcha: `MyItemType` ctor and the test runner
 
 The three balancer item types (`IngotUranium`, `OreIce`, `ComponentSteelPlate`) are exposed as **lazy-init properties** rather than `static readonly` fields. The `MyItemType` ctor performs a `MyDefinitionManager` registry lookup that throws `KeyNotFoundException` outside the SE runtime. With static-readonly fields, `Program`'s static ctor would run at first test access and the lookup would fail every test in the suite, not just the ones that touch the field. Lazy properties defer the lookup until first runtime use, so test cases that touch unrelated `Program.*` static helpers no longer trip it.
 
@@ -593,12 +593,12 @@ Step 8 (`StepBalanceSameRoleContainers`, `Goose/Program.RoleBalancer.cs`) redist
 
 For each entry in `_containersByCategory`, the step filters out:
 
-- `[Stock]` containers (`e.IsStock == true`) — owned by step 5 (`StepFulfillStockQuotas`).
-- Consumer blocks (`e.ConsumerKind != ConsumerKind.None`) — owned by step 7 (`StepBalanceConsumers`).
+- `[Stock]` containers (`e.IsStock == true`): owned by step 5 (`StepFulfillStockQuotas`).
+- Consumer blocks (`e.ConsumerKind != ConsumerKind.None`): owned by step 7 (`StepBalanceConsumers`).
 - Closed/destroyed blocks (`!ValidateBlock(...)`).
 - Entries with a `null` inventory.
 
-Surviving candidates are partitioned into **tiers** by their `[P:NN]` priority (entries are already sorted ascending in `_containersByCategory`). Tiers process ascending — the highest-priority tier (lowest numeric `[P:NN]`) goes first.
+Surviving candidates are partitioned into **tiers** by their `[P:NN]` priority (entries are already sorted ascending in `_containersByCategory`). Tiers process ascending: the highest-priority tier (lowest numeric `[P:NN]`) goes first.
 
 #### Per-tier algorithm
 
@@ -607,11 +607,11 @@ For each tier `T`, ascending:
 1. **Pull-up.** For every item type observed in any tier below `T` **that classifies into the current category**, drain the lower tiers into containers in `T` (round-robin upper-by-position, then lower-by-position). The existing `MoveAllOfType` helper clamps each transfer to the destination's reported capacity, so partial fits are handled naturally. The phase ends when every upper container refuses further transfers of every in-category type.
 2. **Within-tier even split.** For each item type observed in tier `T` **that classifies into the current category**:
     - Build per-container holdings into a `long[]` indexed by tier position.
-    - Probe each container's additional capacity for the type via `ProbeAdditionalCapacity` — a coarse log-scale series of `CanItemsBeAdded` calls that returns `long.MaxValue` for "unbounded" and `0` for "full."
+    - Probe each container's additional capacity for the type via `ProbeAdditionalCapacity`, a coarse log-scale series of `CanItemsBeAdded` calls that returns `long.MaxValue` for "unbounded" and `0` for "full."
     - Compute equal-share targets via the pure helper `ComputeEqualSplitTargets(holdings, capacity, targets)`. The helper water-fills around capacity caps: if a small container can't hold its naive equal share, the helper assigns it its ceiling and redistributes the leftover to the still-uncapped containers.
-    - Apply targets pairwise — for each over-target source, transfer to each under-target destination via `TryMove` (which returns the actual delta, accounting for partial-fit clamps).
+    - Apply targets pairwise: for each over-target source, transfer to each under-target destination via `TryMove` (which returns the actual delta, accounting for partial-fit clamps).
 
-When a tier is genuinely full and lower tiers still hold items of the same type, the leftovers are left in the lower tiers — the next-iteration tier (`T+1`) processes them via its own within-tier split. There is no explicit overflow phase.
+When a tier is genuinely full and lower tiers still hold items of the same type, the leftovers are left in the lower tiers; the next-iteration tier (`T+1`) processes them via its own within-tier split. There is no explicit overflow phase.
 
 #### Multi-tag containers and the per-category filter
 
@@ -630,9 +630,9 @@ A full pass typically spreads across many ticks on a busy grid; per-tick work st
 
 #### Pure helpers (testable)
 
-- `ComputeBalanceTransfer(srcCount, dstCount, dstRemainingCapacity)` — half-the-diff with capacity clamp; convenience for callers that prefer pair-at-a-time math.
-- `ComputeEqualSplitTargets(currentHoldings, additionalCapacity, outTargets)` — water-fills equal-share targets across a tier given per-container capacity ceilings.
-- `WillSameRoleBalancingRun(configEnabled, candidateCount)` — predicates step entry; captures the off-by-default + needs-≥2-candidates gate.
+- `ComputeBalanceTransfer(srcCount, dstCount, dstRemainingCapacity)`: half-the-diff with capacity clamp; convenience for callers that prefer pair-at-a-time math.
+- `ComputeEqualSplitTargets(currentHoldings, additionalCapacity, outTargets)`: water-fills equal-share targets across a tier given per-container capacity ceilings.
+- `WillSameRoleBalancingRun(configEnabled, candidateCount)`: predicates step entry; captures the off-by-default + needs-≥2-candidates gate.
 
 #### Excluded (by design)
 
@@ -640,7 +640,7 @@ A full pass typically spreads across many ticks on a busy grid; per-tick work st
 |---|---|
 | `[Stock]` | Quotas already authoritative (step 5). |
 | Consumer blocks (`ConsumerKind != None`) | Consumer fill already authoritative (step 7). |
-| `[NoBalance]` | Tag scopes only to the consumer balancer; same-role balancer ignores it. (Containers tagged for both `[NoBalance]` and a category are still balanced — the tag is a no-op here.) |
+| `[NoBalance]` | Tag scopes only to the consumer balancer; same-role balancer ignores it. (Containers tagged for both `[NoBalance]` and a category are still balanced; the tag is a no-op here.) |
 | `[Ignore]` / `[Locked]` | `ValidateBlock` filters them out for the entire script. |
 
 #### Files

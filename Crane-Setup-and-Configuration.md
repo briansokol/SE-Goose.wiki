@@ -1,6 +1,6 @@
 # Setup and Configuration
 
-Crane is a companion script to [Goose](Goose-Setup-and-Configuration). It runs on its own Programmable Block and drives assembler queues from a quota dictionary you maintain on a dedicated LCD. Crane does **not** sort items or manage stock containers — that's Goose's job. The two scripts can run on the same grid without coordinating, or Crane can run alone if you don't need inventory sorting.
+Crane is a companion script to [Goose](Goose-Setup-and-Configuration). It runs on its own Programmable Block and drives assembler queues from a quota dictionary you maintain on a dedicated LCD. Crane does **not** sort items or manage stock containers; that's Goose's job. The two scripts can run on the same grid without coordinating, or Crane can run alone if you don't need inventory sorting.
 
 ## Install
 
@@ -17,8 +17,8 @@ Crane manages every block in a single named block group. The default group name 
 The group must contain:
 
 - Every **assembler** you want Crane to manage. Tag assemblers with `[Ignore]`, `[Manual]`, or `[Locked]` to exclude them while leaving them in the group.
-- At least one **`[CCraft]` LCD** — the quota dictionary lives in this LCD's CustomData, and the live status display is written to its surface.
-- Optionally, one or more **`[CError]` LCDs** — Crane writes its deduplicated warning list to these.
+- At least one **`[CCraft]` LCD**: the quota dictionary lives in this LCD's CustomData, and the live status display is written to its surface.
+- Optionally, one or more **`[CError]` LCDs**: Crane writes its deduplicated warning list to these.
 
 Blocks not in the configured group are invisible to Crane.
 
@@ -30,7 +30,7 @@ Blocks not in the configured group are invisible to Crane.
 | `[CError]` | LCD displays the deduped warning list. |
 | `[Ignore]` / `[Manual]` / `[Locked]` | Excludes a block (assembler, LCD, anything) from Crane's pool. All three tags are equivalent; pick whichever reads best in your naming. |
 
-## PB CustomData — `[Crane]` section
+## PB CustomData: `[Crane]` section
 
 All script-level configuration lives in a single `[Crane]` section in the PB's CustomData. Crane auto-seeds the section on first run with the three most-commonly-tuned keys plus inline comments. The script re-reads this section whenever it changes; you do not need to recompile.
 
@@ -73,6 +73,6 @@ Run the PB with one of these arguments (Toolbar action → "Run with argument", 
 
 ## Next steps
 
-- [Autocrafting Quotas](Crane-Autocrafting-Quotas) — the dictionary syntax on the `[CCraft]` LCD and how Crane dispatches work across the assembler pool.
-- [Blueprint Learning](Crane-Blueprint-Learning) — how Crane resolves blueprints and what to do when an item reports `NeedsLearn`.
-- [Status and Errors](Crane-Status-and-Errors) — what the `[CCraft]` status display and `[CError]` LCD show.
+- [Autocrafting Quotas](Crane-Autocrafting-Quotas): the dictionary syntax on the `[CCraft]` LCD and how Crane dispatches work across the assembler pool.
+- [Blueprint Learning](Crane-Blueprint-Learning): how Crane resolves blueprints and what to do when an item reports `NeedsLearn`.
+- [Status and Errors](Crane-Status-and-Errors): what the `[CCraft]` status display and `[CError]` LCD show.

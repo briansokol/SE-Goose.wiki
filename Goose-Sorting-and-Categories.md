@@ -11,7 +11,7 @@ Goose sorts loose items by **category**. Each category has a tag; tag a containe
 | `Components` | Construction components (steel plates, motors, etc.). |
 | `Prototech` | Prototech components and the prototech subtype family. |
 | `Tools` | Welders, grinders, drills, oxygen/gas bottles. |
-| `Weapons` | Hand weapons — pistols, rifles, launchers, fire-arms, goggles. |
+| `Weapons` | Hand weapons: pistols, rifles, launchers, fire-arms, goggles. |
 | `Ammo` | Ammo magazines. |
 | `Consumables` | Edible items that aren't ingredients or meals. |
 | `Ingredients` | Cooking ingredients (consumable subtype "Ingredient*"). |
@@ -34,7 +34,7 @@ Both lines above route the same way.
 
 Add `[P:N]` to a container's name to set its priority. **Lower numbers win.** The default priority is `100`; ties are broken by the order in which Goose discovered the blocks.
 
-Unlike category tags, the priority tag must be in brackets — Goose looks for the literal `[P:` prefix.
+Unlike category tags, the priority tag must be in brackets; Goose looks for the literal `[P:` prefix.
 
 ```
 Hangar Crate [Components] [P:50]
@@ -45,14 +45,14 @@ In this example, items prefer the hangar crate; the storage stack only fills onc
 
 ## Other tags
 
-These tags also need their brackets — Goose matches them with the brackets as part of the literal:
+These tags also need their brackets; Goose matches them with the brackets as part of the literal:
 
-- `[Stock]` — see [Stock Containers](Goose-Stock-Containers).
-- `[NoBalance]`, `[Balance=N]` — see [Consumer Balancing](Goose-Consumer-Balancing).
-- `[Ignore]`, `[Locked]` — see [Setup and Configuration](Goose-Setup-and-Configuration#opting-blocks-out).
-- `[NoSubgrid]` (rotor / piston / hinge **base** only) — excludes the top grid and everything mechanically downstream. See [Setup and Configuration](Goose-Setup-and-Configuration#opting-out-an-entire-subgrid).
-- `[Federate]` (connector on the **PB grid** only) — admits the currently-locked remote ship into scope. Single-side opt-in; non-transitive through further connectors. See [Setup and Configuration](Goose-Setup-and-Configuration#federating-docked-ships).
-- `[<Type>/<Subtype>:<Value>]` — see [Name-Tag Quota Overrides](Goose-Name-Tag-Quota-Overrides).
+- `[Stock]`: see [Stock Containers](Goose-Stock-Containers).
+- `[NoBalance]`, `[Balance=N]`: see [Consumer Balancing](Goose-Consumer-Balancing).
+- `[Ignore]`, `[Locked]`: see [Setup and Configuration](Goose-Setup-and-Configuration#opting-blocks-out).
+- `[NoSubgrid]` (rotor / piston / hinge **base** only): excludes the top grid and everything mechanically downstream. See [Setup and Configuration](Goose-Setup-and-Configuration#opting-out-an-entire-subgrid).
+- `[Federate]` (connector on the **PB grid** only): admits the currently-locked remote ship into scope. Single-side opt-in; non-transitive through further connectors. See [Setup and Configuration](Goose-Setup-and-Configuration#federating-docked-ships).
+- `[<Type>/<Subtype>:<Value>]`: see [Name-Tag Quota Overrides](Goose-Name-Tag-Quota-Overrides).
 
 ## Default classification
 

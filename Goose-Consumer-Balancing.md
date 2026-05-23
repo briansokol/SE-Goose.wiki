@@ -2,9 +2,9 @@
 
 Goose can keep three classes of consumer block topped up with the right item:
 
-- **Reactors** — uranium ingots.
-- **Gas generators** (O₂/H₂ generators, oxygen farms) — ice ore.
-- **Weapons** (turrets and fixed weapons that accept ammo magazines) — any ammo magazine they accept.
+- **Reactors**: uranium ingots.
+- **Gas generators** (O₂/H₂ generators, oxygen farms): ice ore.
+- **Weapons** (turrets and fixed weapons that accept ammo magazines): any ammo magazine they accept.
 
 The feature is **off by default**. Set the matching fill key in the PB CustomData to switch it on for a class.
 
@@ -19,17 +19,17 @@ gasIceFillPercent=80
 weaponAmmoFillPercent=100
 ```
 
-Reactors use a **uranium ingots per 1000L of inventory volume** target. Goose computes each reactor's natural target as `(floor(volumeL / 1000) + 1) × ratio` — the first 1000L of inventory volume earns one full bucket of `ratio` ingots, every additional 1000L adds another bucket. So with `ratio = 10`: a reactor with 1–999L of inventory wants 10 ingots, 1000–1999L wants 20, 2000–2999L wants 30, and so on. `0` disables reactor balancing. Negative values are clamped to `0` with a one-shot warning.
+Reactors use a **uranium ingots per 1000L of inventory volume** target. Goose computes each reactor's natural target as `(floor(volumeL / 1000) + 1) × ratio`: the first 1000L of inventory volume earns one full bucket of `ratio` ingots, every additional 1000L adds another bucket. So with `ratio = 10`: a reactor with 1–999L of inventory wants 10 ingots, 1000–1999L wants 20, 2000–2999L wants 30, and so on. `0` disables reactor balancing. Negative values are clamped to `0` with a one-shot warning.
 
 Gas generators and weapons still use a **percent of inventory volume** target (`0..100`). `0` disables that class. Out-of-range percent values are clamped and warn once.
 
 When a class is on, Goose:
 
 1. Pulls the relevant item from anywhere on the grid into each consumer of that class until the consumer's inventory hits the target.
-2. Pushes excess out (above the target) into the matching sorting bucket — uranium → `[Ingots]`, ice → `[Ores]`, ammo → `[Ammo]`.
+2. Pushes excess out (above the target) into the matching sorting bucket: uranium → `[Ingots]`, ice → `[Ores]`, ammo → `[Ammo]`.
 3. Disables each consumer's `Use Conveyor System` checkbox so it does not pull on its own. (Modded blocks that don't expose the toggle are silently skipped.)
 
-The three classes are processed in order **Reactor → Gas → Weapon** within a tick, but each class draws from its own item pool — they don't compete with each other.
+The three classes are processed in order **Reactor → Gas → Weapon** within a tick, but each class draws from its own item pool; they don't compete with each other.
 
 ### Migrating from `reactorUraniumFillPercent`
 

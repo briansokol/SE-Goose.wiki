@@ -4,12 +4,12 @@ Goose and Crane are a pair of Space Engineers Programmable Block scripts that au
 
 ## Goose
 
-Inventory management — sorts loose items between cargo containers by category, keeps stock containers stocked to user-defined quotas, and tops up reactors, gas generators, and weapons with the right consumables. Auto-discovers everything on the same construct as the PB; no block group setup required.
+Inventory management: sorts loose items between cargo containers by category, keeps stock containers stocked to user-defined quotas, and tops up reactors, gas generators, and weapons with the right consumables. Auto-discovers everything on the same construct as the PB; no block group setup required.
 
 [**Goose User Guide →**](Goose-Setup-and-Configuration)
 
 ## Crane
 
-Autocrafting — drives every assembler in a configured block group from a quota dictionary you maintain on an LCD. Crane fills deficits, disassembles surpluses (in Exact mode), and splits the assembler pool when both kinds of work are queued. Refinery management is planned for a future release.
+Autocrafting: drives every assembler in a configured block group from a quota dictionary you maintain on an LCD. Crane fills deficits, disassembles surpluses (in Exact mode), and splits the assembler pool when both kinds of work are queued. Refinery management is planned for a future release.
 
 [**Crane User Guide →**](Crane-Setup-and-Configuration)
