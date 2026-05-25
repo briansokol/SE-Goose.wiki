@@ -81,3 +81,11 @@ Most of the control/options should be handled in ==Custom Data== of the LCD
         - *Each Refinery's ==Custom Data== can be used to determine which Ores are allowed int that refinery and what their priority is.*
 - Category Management `[GCat]`
     - The idea here is how GOAT uses ==Custom Data== on the Programable Block to manage categories.  I REALLY like this feature of GOAT and it's where the *GSIM Integration* mod comes into play.
+
+## Crane Coordination (Assembler Holds)
+
+When Crane is queueing blueprints on the same grid, it broadcasts an `assemblerHold` on the bridge channel for each assembler it has work on. Goose's balancer respects these holds: the source-collection step at the top of `StepBalanceConsumers` skips any block whose EntityId is currently held, so the balancer will not drain ingots back out of an assembler's input mid-craft.
+
+Holds carry a short TTL (default ≈5s, configurable via Crane's `assemblerHoldTtlTicks`) and self-heal if Crane crashes. When Crane is absent or `enableBridge=false` on either side, the balancer behaves exactly as before — every inventory block in scope is a candidate source.
+
+See the Technical Architecture Design's "Goose ↔ Crane Bridge" section for the full protocol.

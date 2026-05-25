@@ -359,3 +359,15 @@ All steps respect a `BudgetExceeded()` / `YieldReason` contract; partial work re
 - Auto-blueprint discovery without manual seed
 - Cross-grid production over wireless / antennas
 - IPC channel with Goose (e.g. shared catalog or live deficit signal) to avoid each script independently parsing `[Stock]` CustomData
+
+
+## Goose Coordination (Catalog Sync & Assembler Holds)
+
+When Goose runs on the same grid, Crane and Goose exchange traffic on a low-traffic IGC channel (`se.goose.bridge.v1`):
+
+- **Catalog convergence.** Every time either side observes a new item type, it announces the key to the peer. After bootstrap, both scripts agree on the full set of known `Type/Subtype` keys, so a `[CCraft]` quota template is never blocked by an ingot that only Goose has seen (or vice versa).
+- **Assembler holds.** Each cycle Crane dispatches blueprints, it broadcasts an `assemblerHold` for every assembler with active assembly-mode work. Goose's balancer treats held assemblers as not-a-source: ingots staged into an input inventory stay there long enough for the assembler to consume them.
+
+The hold's TTL is `assemblerHoldTtlTicks` (default 30 main-loop ticks ≈ 5s at Update10). Crane's `[CCraft]` LCD shows the peer status (`Goose: linked Nt ago` / `Goose: stale` / `Goose: not seen`).
+
+When `enableBridge=false` (on either side) or no peer is present, autocraft behaves exactly as before. See the Technical Architecture Design's "Goose ↔ Crane Bridge" section for the full protocol.

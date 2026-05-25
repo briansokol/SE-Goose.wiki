@@ -651,3 +651,69 @@ A full pass typically spreads across many ticks on a busy grid; per-tick work st
 | `Goose/Program.Config.cs` | `GooseConfig.EnableSameRoleBalancing` field; `StepParseConfigIfDirty` parses the bool; `EnsureBalancerKeysPopulated` live-merges the key with a hint. |
 | `Goose/Program.Dispatcher.cs` | Step list grew from 9 to 10; `StepFor` adds `case 9`. |
 | `Goose.Tests/RoleBalancerTests.cs` | Theory tests for the three pure helpers. |
+
+## Goose ↔ Crane Bridge
+
+A lightweight script-to-script bridge built on Space Engineers IGC lets Goose and Crane coordinate when they run on the same grid. The bridge is opt-in (default on), self-healing, and falls back cleanly to today's independent behavior when disabled or the peer is absent.
+
+### Transport
+
+- **Channel**: `IMyIntergridCommunicationSystem` broadcast at `TransmissionDistance.CurrentConstruct`. No antenna needed; traffic never leaves the grid the two PBs share.
+- **Tag**: default `se.goose.bridge.v1`. The `:v1` suffix is the protocol version — future incompatible changes ship as `:v2` and old peers simply fail to detect each other.
+- **Payload**: plain strings, semicolon-separated `k=v` pairs. The only multi-valued fields are `keys` in `catalogSnapshot` (`|` delimiter) and `need` in `assemblerHold` (`,` delimiter).
+
+### Module layout
+
+`Shared/Bridge/` ships three files compiled into both scripts:
+
+| File | Role |
+|---|---|
+| `BridgeProtocol.cs` | Constants (tag default, kinds, payload keys, role strings), the `IBridgeTransport` injection seam, `BridgePeerStatus`/`BridgeHoldHint` snapshot types. |
+| `BridgeMessage.cs` | Envelope parse/serialize and convenience builders for each kind. Catalog-snapshot chunking is here. |
+| `Bridge.cs` | Main `Bridge` class (Initialize, Tick, AnnounceCatalogAdd, AnnounceAssemblerHold, IsAssemblerHeld, GetHoldHint, PeerStatus) and the default `IgcBridgeTransport`. |
+
+### Message protocol
+
+| Kind | Direction | Payload | Trigger | Receiver action |
+|---|---|---|---|---|
+| `hello` | both | `role=goose\|crane;v=1` | Once at boot; resent each heartbeat tick while no peer is linked | Mark peer linked; schedule a `catalogSnapshot` send (subject to 60s debounce) |
+| `heartbeat` | both | `role=...;v=1;cat=<count>` | Every `bridgeHeartbeatTicks` (default 60 ≈ 10s at Update10) | Refresh peer-last-seen; if local catalog exceeds peer's `cat` by >5 keys, schedule a `catalogSnapshot` |
+| `catalogAdd` | both | `key=Type/Subtype` | When local `RecordItem` returned "newly added" | Merge via `RecordItem` (idempotent) |
+| `catalogSnapshot` | both | `keys=Type/Subtype1\|Type/Subtype2\|...` | After receiving the first `hello`; chunked when payload would exceed 2048 chars | Merge each key |
+| `assemblerHold` | Crane → Goose | `id=<long>;ttl=<ticks>;need=Ingot/Iron:200,Ingot/Cobalt:50` | Crane just queued (or has unconsumed queue on) an assembler | Goose records `(entityId, expiryTick)` in a TTL-bounded hold map consulted by the balancer's source-collection step |
+
+### Bootstrap and steady state
+
+1. Each PB constructor instantiates `Bridge`, registers the broadcast listener, sends initial `hello`.
+2. Within one heartbeat the peer responds (its own boot `hello` or a `heartbeat`), and both sides flip to `linked`.
+3. The side with the larger catalog emits a `catalogSnapshot`; both catalogs converge.
+4. Steady-state traffic is just `heartbeat` plus rare `catalogAdd` and (during active crafting) `assemblerHold`.
+
+### Safety
+
+- Bridge code never throws into the main loop: every send, parse, and callback is wrapped in `try`/`catch` that records a one-shot warning and continues.
+- TTL on every transient state: holds self-heal in ≈5s if Crane crashes; peer-linked indicator goes stale after `3 × heartbeat` ≈ 30s with no traffic.
+- `bridgeMaxHoldsTracked` (Goose-only, default 64) caps the hold map; oldest entries evicted FIFO when exceeded.
+- `enableBridge=false` makes `Initialize` a no-op; every public method becomes a fast return so behavior is identical to a script without the bridge.
+
+### Configuration keys
+
+Both scripts: `enableBridge` (default `true`), `bridgeChannelTag` (default `se.goose.bridge.v1`), `bridgeHeartbeatTicks` (default `60`).
+Goose only: `bridgeMaxHoldsTracked` (default `64`).
+Crane only: `assemblerHoldTtlTicks` (default `30` ≈ 5s).
+
+### Integration hooks
+
+| Side | File | Hook |
+|---|---|---|
+| Goose | `Program.Catalog.cs` | `Catalog_RecordItem` returns `bool`; new keys are announced via `_bridge.AnnounceCatalogAdd`. `Catalog_HandlePeerKey` merges incoming `catalogAdd` / `catalogSnapshot`. |
+| Goose | `Program.Balancer.cs` | `StepBalanceConsumers` skips entries whose block has an active hold; the balancer never drains a held assembler's input. |
+| Goose | `Program.Logging.cs` | Echo line `Crane: linked Xt ago` / `Crane: stale` / `Crane: not seen`. |
+| Crane | `Shared/Inventory/ItemTotalsBuilder.cs` | Optional `onNewCatalogKey` callback; Crane wires it to `_bridge.AnnounceCatalogAdd`. |
+| Crane | `Program.Autocraft.cs` | `ReconcileAssembler` calls `BridgeAnnounceHold(asm)` after a successful Assembly-mode queue add (or when an existing assembly queue persists into this cycle). |
+| Crane | `Program.AutocraftBlueprints.cs` | `[CCraft]` LCD header gains a `Goose: linked Xt ago` / `Goose: stale` / `Goose: not seen` line. |
+
+### Implementation deviations from initial spec
+
+- The initial design contemplated a per-assembler material feeder on Goose biased by the hold's `need` list. Goose has no per-assembler feeder; the feeder is on Crane (it has direct knowledge of what it queued). The `need=` field is preserved in the wire format for forward compatibility, but the current implementation sends it empty and Goose ignores it.
+- Crane's `need` field is currently always empty: the PB API does not expose blueprint-input prerequisites without a definition-table cache that is out of scope for this PR. The hold itself is sufficient to gate Goose's balancer drain, which is the primary use case.
