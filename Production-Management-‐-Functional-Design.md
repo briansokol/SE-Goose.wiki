@@ -14,12 +14,17 @@ Crane is purely additive relative to Goose. Goose continues to handle inventory 
 | Concern | Goose | Crane |
 |---|---|---|
 | Inventory sorting | Owns | - |
-| Stock container quotas | Owns | Reads (as sourcing hint) |
+| Stock container quotas | Owns | - |
 | Same-role tier balancing | Owns | - |
 | Reactor / gas / weapon fill | Owns | - |
 | Refinery **output** drain | Owns (via sorter) | - |
 | Refinery **input** feed & queue | - | Owns |
 | Assembler queues & mode | - | Owns |
+| Assembler **Output** drain (Assembly mode) | Owns (via sorter, mode-aware) | - |
+| Assembler **Input** drain (Disassembly mode) | Owns (via sorter, mode-aware) | - |
+| Assembler **Input** feed (Assembly mode, ingot top-up) | - | Owns (`StepFeedAssemblers`) |
+| Assembler **Output** stage (Disassembly mode, queued components) | - | Owns (`StepFeedAssemblers`) |
+| Assembler cleanup when queue empty | - | Owns (drains both sides) |
 | Block-tag taxonomy (`[Stock]`, `[Locked]`, `[Ignore]`, `[P:NN]`, `[Federate]`, etc.) | Defines | Honors |
 
 Each script has its own programmable block and its own `CustomData` config section (`[Goose]` for Goose, `[Crane]` for Crane). Neither uses a manually configured block group; both auto-discover the blocks they manage by building a scope from `Me.CubeGrid` plus mechanical subgrids and `[Federate]`-tagged docked grids. They do not communicate directly; coordination happens through shared SE inventories and shared on-block tag conventions.
@@ -120,13 +125,62 @@ Component/SteelPlate=SteelPlate
 
 Items still flagged `NeedsLearn` after resolution emit a deduped `[CError]` warning; the `[CCraft]` LCD shows `BlockedNeedsLearn` for those rows.
 
-### 4.6 Sourcing Inputs (Cross-script Boundary)
+### 4.6 Cross-script Coordination (Mode-based, No Handshake)
 
-Components and ingots required by queued items are **not pulled by Crane**. Crane relies on Goose's sorter to keep each assembler's `InputInventory` supplied; Goose already pushes components into any block that accepts them, and Goose's `[Stock]` container quotas continue to govern bulk staging. From Crane's perspective, supply for assembly is a black box: it queues work, Goose feeds it.
+Crane and Goose coordinate around each managed assembler using nothing but the
+assembler's current mode plus a per-script rule about which side to touch.
+**There is no explicit ownership signal**: no `[CraneOwned]` tag, no IPC, no
+shared lock. Each script just reads the assembler's `Mode` and acts on the side
+that's safe for that mode.
 
-For **disassembly**, Crane is responsible for getting the surplus item into the Disassemble-mode assembler's `InputInventory`. Sources are tried in this order: any non-`[Stock]` cargo first, then `[Stock]`-tagged containers last, so user-protected stockpiles aren't drained unless nothing else has the surplus. Round-robin grouping (§4.4 step 6) means a given item type's surplus pulls toward exactly one assembler, so Crane doesn't fragment a stack across multiple inputs.
+#### The rule
 
-If Goose is not running on the grid, autocraft assembly will still **queue correctly**, but components won't reach assembler inputs without manual conveyor wiring. Crane logs a one-shot warning on the `[CError]` LCD if no Goose-managed `[Stock]` containers are detected over the first few ticks.
+**Goose drains the side where finished material *exits* the assembler.** The
+sorter's per-block routing decision (`GetSortableInventory` in
+`Goose/Program.Sorting.cs`) is mode-aware:
+
+- `Assembly` → drain `OutputInventory` (finished components, unchanged behavior).
+- `Disassembly` → drain `InputInventory` (produced ingots).
+
+**Crane fills the side where raw material *enters* the assembler, and stages
+work or cleans up as queue state demands.** The feeder
+(`StepFeedAssemblers` in `Crane/Program.AutocraftFeeder.cs`) handles three cases
+per assembler:
+
+| Assembler state | Input | Output |
+|---|---|---|
+| **Empty queue** | Drain to any cargo container in scope | Drain to any cargo container in scope |
+| **Assembly mode** | Drain non-ingots; top each known ingot type up to `assemblerIngotKeep` | *Left alone* (Goose drains it) |
+| **Disassembly mode** | Drain everything (Goose also drains here; harmless overlap) | Drain non-queued items; stage each queued component up to its queued amount |
+
+The two scripts never target the same inventory in opposing directions, so no
+handshake is required. Where they overlap (Disassembly Input), both move items
+the same direction (assembler → cargo); the worst case is duplicate work, not a
+fight. The standard opt-out tags (`[Ignore]`, `[Manual]`, `[Locked]`) still
+remove a block from both scripts' attention.
+
+#### Sourcing pool
+
+Crane's feeder pulls from every `IMyCargoContainer` in scope that doesn't carry
+`[Ignore]`. There is no `[Stock]` deprioritization and no category-aware route
+selection: first match wins. This is intentional simplicity: Goose's sorter is
+responsible for *placing* items into the right containers in the first place,
+so by the time Crane needs an ingot, the containers it walks already reflect
+Goose's policy.
+
+#### Edge cases
+
+- **Goose-only setup, player flips an assembler to Disassembly manually.**
+  Goose now drains the Input side (produced ingots), so disassembly output isn't
+  lost, but any leftover components in the Output side are not drained by either
+  script. The player can move them manually if needed.
+- **Crane-only setup, no Goose running.** Crane will still queue and feed
+  assemblers but will not drain finished components from `OutputInventory` in
+  Assembly mode. Components accumulate until the assembler's output fills,
+  which back-pressures further queueing. This is the expected outcome of running
+  Crane without its sorter counterpart.
+- **One-tick race when Crane flips an assembler's mode between Goose ticks.**
+  Goose may briefly drain the wrong side; self-corrects on the next cycle.
 
 ## 5. Refinery Management *(deferred to Crane v2)*
 
@@ -244,6 +298,7 @@ If the LCD is too small, the table truncates and a marker row indicates omission
 | `refineryInputFillPercent` | `50` | Target % of refinery input volume to keep filled |
 | `orePriority` | `Uranium,Platinum,Gold,Silver,Magnesium,Cobalt,Nickel,Iron,Silicon,Stone` | Ore feed order for idle refineries |
 | `autocraftMaxQueueDepth` | `100` | Per-assembler cap on queued units of a single item type (overflow spills to the next round-robin assembler) |
+| `assemblerIngotKeep` | `50` | Per-ingot floor the feeder maintains in each assembler's Input inventory while it has assembly work queued (units). |
 
 ## 8. Dispatcher Integration
 
@@ -257,8 +312,9 @@ Crane runs its own dispatcher (the shared `WorkDispatcher` class, same pattern G
 6. `StepQuotaEngine`: diff targets vs actuals; produce assemble/disassemble work lists.
 7. `StepAssemblerPool`: refresh pool snapshot; compare against the capability-cache shadow; clear cache on divergence.
 8. `StepDispatchAndReconcile`: pool split with reservation; capability filter; deficit fanout; per-assembler reconcile (strip + top-up + trim).
-9. `StepRenderStatus`: render `[CCraft]` status + `[CError]` warning surfaces; passive blueprint learning; persist `[CCraftBlueprints]` on diff.
-10. `StepPersistCatalog`: write the catalog to Storage on diff.
+9. `StepFeedAssemblers`: per-assembler material feeder. Drains mode-mismatched items into cargo, tops ingots in Input up to `assemblerIngotKeep` while assembling, stages queued components into Output while disassembling, drains both sides when the queue is empty. See §4.6.
+10. `StepRenderStatus`: render `[CCraft]` status + `[CError]` warning surfaces; passive blueprint learning; persist `[CCraftBlueprints]` on diff.
+11. `StepPersistCatalog`: write the catalog to Storage on diff.
 
 All steps respect a `BudgetExceeded()` / `YieldReason` contract; partial work resumes next tick. PB's 50K-instruction limit is the hard ceiling; Crane defaults to probe-then-bulk for inventory work and an early-exit budget check in non-iterator helpers.
 
@@ -266,15 +322,18 @@ All steps respect a `BudgetExceeded()` / `YieldReason` contract; partial work re
 
 | Goose feature | Crane interaction |
 |---|---|
-| `[Stock]` container quotas | Authoritative for ingot/component reserves. Crane reads them to detect ingot deficits (refinery bias) and to deprioritize `[Stock]` cargo when sourcing for disassembly. |
-| `[Stock]` quota syntax (`M`/`L`/exact/`All`) | Reused verbatim by `[CCraft]` (no suffix = Minimum, `L` = Limiter; exact and `All` are not used by autocraft). |
+| `[Stock]` container quotas | Goose-owned. Crane no longer parses `[Stock]` quotas; the feeder pulls from any cargo container in scope. Goose's sorter still places items into `[Stock]` containers per the user's quotas. |
+| `[Stock]` quota syntax (`M`/`L`/exact/`All`) | Goose-side syntax only. The `[CCraft]` quota syntax (no suffix = Minimum, `E` = Exact, `x` = ignore) is independent. |
 | `[Locked]` | Honored by Crane: locked containers are never sourced or filled. |
 | `[Ignore]` / `[Manual]` on assemblers/refineries | Skipped entirely by Crane; queue, mode, and inputs untouched. |
 | `[Federate]` connectors | Production blocks on federated grids participate in Crane's pool. |
 | Same-role `[P:NN]` balancing | Not relevant to Crane; continues to run on the Goose side. |
 | Reactor / gas / weapon balancing | Not relevant to Crane; continues to run on the Goose side. |
 | Refinery **output** drain | Goose's job. Crane writes refinery inputs and queue; Goose pulls ingots out. |
-| Assembler input supply (assemble mode) | Goose's job. Crane writes the queue; Goose's sorter pushes components in. |
+| Assembler **Input** supply (Assembly mode) | Crane's feeder (`StepFeedAssemblers`) tops ingots in `InputInventory` up to `assemblerIngotKeep`. Goose's sorter doesn't push anything into the Input side. |
+| Assembler **Output** drain (Assembly mode) | Goose's sorter drains finished components per its category routing. Crane leaves the Output side alone in Assembly mode. |
+| Assembler **Input** drain (Disassembly mode) | Goose's sorter drains produced ingots (mode-aware behavior in `GetSortableInventory`). Crane also drains here as part of the per-tick feeder pass; the overlap is harmless (both move ingots → cargo). |
+| Assembler **Output** stage (Disassembly mode) | Crane's feeder stages each queued component into `OutputInventory` so the disassembler has material to break down. Goose leaves the Output side alone in Disassembly mode. |
 
 ## 10. Crane Scope vs Future
 
@@ -287,6 +346,7 @@ All steps respect a `BudgetExceeded()` / `YieldReason` contract; partial work re
 - Capability cache with EntityId-shadow drift detection
 - 3-tier blueprint resolution (cache → curated map → direct probe → NeedsLearn) with passive queue-observation learning
 - `[CCraftBlueprints]` persistence in the `[CCraft]` LCD CustomData (write-on-diff)
+- Per-assembler material feeder (`StepFeedAssemblers`): drains mode-mismatched items, tops up ingots while assembling, stages components while disassembling, drains both sides when idle. Coordinates with Goose's mode-aware sorter via the rule in §4.6, with no explicit ownership signal.
 - INI keys per §7 (autocraft-relevant subset only)
 
 **Deferred to Crane v2+:**
