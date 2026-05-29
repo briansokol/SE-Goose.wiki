@@ -27,7 +27,7 @@ Crane is purely additive relative to Goose. Goose continues to handle inventory 
 | Assembler cleanup when queue empty | - | Owns (drains both sides) |
 | Block-tag taxonomy (`[Stock]`, `[Locked]`, `[Ignore]`, `[P:NN]`, `[Federate]`, etc.) | Defines | Honors |
 
-Each script has its own programmable block and its own `CustomData` config section (`[Goose]` for Goose, `[Crane]` for Crane). Neither uses a manually configured block group; both auto-discover the blocks they manage by building a scope from `Me.CubeGrid` plus mechanical subgrids and `[Federate]`-tagged docked grids. They do not communicate directly; coordination happens through shared SE inventories and shared on-block tag conventions.
+Each script has its own programmable block and its own `CustomData` config section (`[Goose]` for Goose, `[Crane]` for Crane). Neither uses a manually configured block group; both auto-discover the blocks they manage by building a scope from `Me.CubeGrid` plus mechanical subgrids and `[Federate]`-tagged docked grids. Most coordination happens implicitly through shared SE inventories and shared on-block tag conventions. The scripts also exchange a few explicit messages over a same-grid IGC bridge (`Shared/Bridge/`): catalog sync, Crane→Goose assembler holds, and a Crane→Goose **item-count request** (Crane asks Goose for grid-wide counts of its quota items so it doesn't re-craft what already exists; see §4.4). The bridge is optional — each script degrades gracefully when its peer is absent.
 
 ## 2. Similar Functionality (Prior Art)
 
@@ -87,7 +87,7 @@ Pool membership is recomputed each rescan: the set of all assemblers in Crane's 
 
 Each engine tick (subject to dispatcher budget):
 
-1. **Read totals.** Pull current grid totals for every managed item from Crane's catalog (`_itemTotals` built by the shared `ItemTotalsBuilder` over Crane's scope).
+1. **Read totals.** The grid-wide "already have" count per managed item comes from Goose over the bridge when the peer is linked: Crane sends its quota keys in an `itemCountReq` and Goose replies with authoritative counts spanning **every** inventory block type it scans. When Goose is unlinked, Crane falls back to a local self-scan (`_itemTotals` built by the shared `ItemTotalsBuilder` over Crane's assemblers + cargo containers), so a standalone Crane still stops over-building items sitting in cargo. This selection is `AutocraftCounts.EffectiveActual`.
 2. **Compute deltas.** For each `=N` (Minimum) entry where `actual + queued < N`, record an Assemble deficit. For each `=NE` (Exact) entry where `actual - queued > N`, record a Disassemble surplus. `queued` uses ceiling-rounding of `MyFixedPoint` queue amounts to avoid off-by-one drift on in-progress crafts.
 3. **Capability filter.** For each work item, probe `IMyAssembler.CanUseBlueprint` per (assembler, blueprint) and cache the result per catalog key. Build a `capableByKey: Dictionary<string, HashSet<long>>` for items in `assembleWork`. The capability cache is **shadowed** by an EntityId-set snapshot of the pool; on pool divergence (rescan / connector flicker), the cache is cleared.
 4. **Pool split with reservation.** Given pool size `P`, `assemblePending = assembleWork.Count`, `disassemblePending = disassembleWork.Count`:
