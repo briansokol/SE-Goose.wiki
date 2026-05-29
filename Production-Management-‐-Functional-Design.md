@@ -233,7 +233,7 @@ Ore→ingot mapping is 1:1 by subtype name (`Ore/Iron` → `Ingot/Iron`). Stone 
 
 **Defaults:** ingots without an explicit `[CRefine]` line use `refineDefaultIngotMin` (500) and `refineDefaultIngotMax` (1000). Per-ingot `<IngotSubtype> = <min>,<max>` lines override the defaults for that ingot. Example: with the defaults, Iron ingots below 500 push Iron ore to the front until Iron ingots reach 1000.
 
-Stone has no matching ingot, so its "ingot total" is always 0 (below any `min`); since Stone already leads the default order, this has no visible effect.
+Stone is **exempt** from the threshold system: it has no single corresponding ingot (its total would always read 0 and falsely latch high priority), so it is never bumped and simply holds whatever position it has in the `order` line.
 
 ### 5.5 Demand Cascade (Closed Loop) *(deferred)*
 
