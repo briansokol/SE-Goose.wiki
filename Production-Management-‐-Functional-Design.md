@@ -188,9 +188,13 @@ Goose's policy.
 
 Crane manages every `IMyRefinery` in scope; the `[Ignore]` name tag excludes one. On each balancing cycle Crane sets `UseConveyorSystem = false` on each managed refinery so it owns the input feed. Configuration lives in a dedicated `[CRefine]` section of the PB CustomData (auto-populated with defaults on first parse).
 
-### 5.1 Input Feeding
+### 5.1 Input Feeding & Ordering
 
 Crane tops up each enabled refinery's `InputInventory` toward a configurable target fill (`refineryTargetFillPercent`, default 50% of input capacity), pulling ore from any in-scope cargo container in priority order (§5.3). Ore is pulled in batches; feeding for a refinery stops once its input reaches the target fill or the available ore is exhausted.
+
+After feeding, Crane **reorders the input inventory** so its stacks follow the dynamic priority order (§5.3–§5.4), highest priority first. Because a refinery consumes the first stack in its input, this ensures the highest-priority available ore is refined next. Ores not present in the order list are left after the prioritized ones. When nothing is below its `min`, ordering follows the base priority list.
+
+The `[CRefine]` order and thresholds are re-read whenever the PB CustomData changes (the config step runs each cycle and detects edits), so changing the order takes effect without a recompile.
 
 ### 5.2 Per-refinery Role Tagging *(deferred)*
 
@@ -204,19 +208,20 @@ Refinery [Refine:All]    (default if no [Refine:...] tag is present)
 
 ### 5.3 Ore Priority
 
-Refineries are fed ore in a configurable rare-to-common priority order (the `order` line in the `[CRefine]` section). Default:
+Refineries are fed and ordered by a configurable priority order (the `order` line in the `[CRefine]` section). Default:
 
-1. Platinum
-2. Uranium
-3. Gold
-4. Silver
-5. Magnesium
-6. Cobalt
-7. Silicon
-8. Nickel
-9. Iron
+1. Stone
+2. Platinum
+3. Uranium
+4. Gold
+5. Silver
+6. Magnesium
+7. Cobalt
+8. Silicon
+9. Nickel
+10. Iron
 
-Ore→ingot mapping is 1:1 by subtype name (`Ore/Iron` → `Ingot/Iron`). Stone and Ice are not handled in v1.
+Ore→ingot mapping is 1:1 by subtype name (`Ore/Iron` → `Ingot/Iron`). Stone has no corresponding single ingot, so the threshold bias (§5.4) never applies to it; it simply holds its configured position in the base order. Ice is not handled.
 
 ### 5.4 Ingot Threshold Bias
 
@@ -304,7 +309,7 @@ Refinery balancing is configured in a separate `[CRefine]` section (auto-populat
 
 ```ini
 [CRefine]
-order = Platinum,Uranium,Gold,Silver,Magnesium,Cobalt,Silicon,Nickel,Iron
+order = Stone,Platinum,Uranium,Gold,Silver,Magnesium,Cobalt,Silicon,Nickel,Iron
 ; Per-ingot thresholds:  <IngotSubtype> = <min>,<max>
 ;   below min (and ore available) -> bump that ore to the front
 ;   at/above max                  -> stop feeding that ore (cap)
@@ -325,7 +330,7 @@ Crane runs its own dispatcher (the shared `WorkDispatcher` class, same pattern G
 7. `StepAssemblerPool`: refresh pool snapshot; compare against the capability-cache shadow; clear cache on divergence.
 8. `StepDispatchAndReconcile`: pool split with reservation; capability filter; deficit fanout; per-assembler reconcile (strip + top-up + trim).
 9. `StepFeedAssemblers`: per-assembler material feeder. Drains mode-mismatched items into cargo, tops ingots in Input up to `assemblerIngotKeep` while assembling, stages queued components into Output while disassembling, drains both sides when the queue is empty. See §4.6.
-10. `StepBalanceRefineries`: claim refinery inputs (conveyor off), compute grid ingot/ore totals, build the dynamic feed order (base order + below-min bumps + max-cap drops), and top up each enabled refinery's input toward `refineryTargetFillPercent`. See §5.
+10. `StepBalanceRefineries`: claim refinery inputs (conveyor off), compute grid ingot/ore totals, build the dynamic feed order (base order + below-min bumps + max-cap drops), top up each enabled refinery's input toward `refineryTargetFillPercent`, then reorder the input so the highest-priority ore is consumed first. See §5.
 11. `StepRenderStatus`: render `[CCraft]` status + `[CError]` warning surfaces; passive blueprint learning; persist `[CCraftBlueprints]` on diff.
 12. `StepPersistCatalog`: write the catalog to Storage on diff.
 
@@ -360,7 +365,7 @@ All steps respect a `BudgetExceeded()` / `YieldReason` contract; partial work re
 - 3-tier blueprint resolution (cache → curated map → direct probe → NeedsLearn) with passive queue-observation learning
 - `[CCraftBlueprints]` persistence in the `[CCraft]` LCD CustomData (write-on-diff)
 - Per-assembler material feeder (`StepFeedAssemblers`): drains mode-mismatched items, tops up ingots while assembling, stages components while disassembling, drains both sides when idle. Coordinates with Goose's mode-aware sorter via the rule in §4.6, with no explicit ownership signal.
-- Refinery balancing: conveyor takeover + input feeding by configurable ore priority (`[CRefine] order`), per-ingot min/max threshold bias, `[Ignore]` opt-out. See §5.
+- Refinery balancing: conveyor takeover + input feeding and stack reordering by configurable ore priority (`[CRefine] order`), per-ingot min/max threshold bias, `[Ignore]` opt-out. See §5.
 - INI keys per §7 (autocraft + refinery balancing)
 
 **Deferred to Crane v2+:**
