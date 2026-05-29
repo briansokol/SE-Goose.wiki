@@ -3,9 +3,9 @@
 **Crane** is a companion script to Goose. It runs on its own programmable block, alongside Goose, and owns two production-side subsystems:
 
 1. **Autocrafting**: drives assembler queues from a user-maintained build dictionary on a dedicated `[CCraft]` LCD. Supports both crafting (Minimum mode) and disassembly (Exact mode above target).
-2. **Refinery Management**: *Deferred to a later spec.* Crane v1 ships autocraft only.
+2. **Refinery Management**: Crane takes over each in-scope refinery's input (turns off its conveyor system) and feeds it ore by a configurable rare-to-common priority order, with per-ingot min/max thresholds that bias feeding toward ingots running low.
 
-> **Scope note (Crane v1):** Refinery management and the autocraft↔refinery demand cascade are deferred. Sections 5 and 5.5 below describe the eventual design and are kept here for continuity but are **not implemented**. Crane v1 only manages assembler queues.
+> **Scope note (Crane v1):** Refinery **input feeding** and **ingot threshold bias** are implemented (§5.1, §5.3, §5.4). Still deferred: per-refinery `[Refine:X]` role tags (§5.2) and the autocraft↔refinery **demand cascade** (§5.5). Refinery **output** remains Goose's responsibility.
 
 Crane is purely additive relative to Goose. Goose continues to handle inventory sorting, stock quotas, balancers, federation, scope, and same-role tier balancing. Crane does **not** sort, does **not** manage stock containers, and does **not** drain refinery outputs; those remain Goose's responsibility. Crane only writes to assembler queues and refinery inputs/queues.
 
@@ -182,16 +182,17 @@ Goose's policy.
 - **One-tick race when Crane flips an assembler's mode between Goose ticks.**
   Goose may briefly drain the wrong side; self-corrects on the next cycle.
 
-## 5. Refinery Management *(deferred to Crane v2)*
+## 5. Refinery Management
 
-> **Scope note:** §5 documents the eventual design. Crane v1 does **not** implement refinery feeding, ore priority, ingot quota bias, or the demand cascade. Refinery output continues to be Goose's responsibility via its sorter.
+> **Scope note:** §5.1, §5.3, and §5.4 are **implemented in Crane v1**. §5.2 (per-refinery `[Refine:X]` role tags) and §5.5 (demand cascade) remain **deferred**. Refinery output continues to be Goose's responsibility via its sorter.
 
+Crane manages every `IMyRefinery` in scope; the `[Ignore]` name tag excludes one. On each balancing cycle Crane sets `UseConveyorSystem = false` on each managed refinery so it owns the input feed. Configuration lives in a dedicated `[CRefine]` section of the PB CustomData (auto-populated with defaults on first parse).
 
 ### 5.1 Input Feeding
 
-Crane uses a probe-then-bulk pattern (the same approach Goose uses for its consumer balancers): on first sight of a refinery, Crane probes the input inventory for ore acceptance, caches the accepted-ore set, then transfers ore from any non-`[Stock]` cargo into the refinery's `InputInventory` up to a configurable per-refinery target volume (default: fill to 50% of input capacity).
+Crane tops up each enabled refinery's `InputInventory` toward a configurable target fill (`refineryTargetFillPercent`, default 50% of input capacity), pulling ore from any in-scope cargo container in priority order (§5.3). Ore is pulled in batches; feeding for a refinery stops once its input reaches the target fill or the available ore is exhausted.
 
-### 5.2 Per-refinery Role Tagging
+### 5.2 Per-refinery Role Tagging *(deferred)*
 
 ```
 Refinery [Refine:Iron,Nickel]
@@ -199,35 +200,35 @@ Refinery [Refine:Uranium]
 Refinery [Refine:All]    (default if no [Refine:...] tag is present)
 ```
 
-Tag values are matched against the ore subtype names (`Iron`, `Nickel`, `Uranium`, `Stone`, etc.). Modded ores work as long as the user types the subtype name. Crane never feeds an ore into a refinery whose `[Refine:...]` set excludes it. If multiple refineries qualify for a given ore, the one with the most input capacity available wins.
+*Not implemented in v1.* The eventual design restricts which ores a given refinery accepts. Today every managed refinery accepts the full priority order.
 
 ### 5.3 Ore Priority
 
-Refineries with empty queues and matching role tags are fed ore in this default priority order (configurable via `orePriority` INI key):
+Refineries are fed ore in a configurable rare-to-common priority order (the `order` line in the `[CRefine]` section). Default:
 
-1. Uranium
-2. Platinum
+1. Platinum
+2. Uranium
 3. Gold
 4. Silver
 5. Magnesium
 6. Cobalt
-7. Nickel
-8. Iron
-9. Silicon
-10. Stone
-11. (any others, alphabetical)
+7. Silicon
+8. Nickel
+9. Iron
 
-Already-queued refineries are left alone unless overridden by the cascade (5.5).
+Ore→ingot mapping is 1:1 by subtype name (`Ore/Iron` → `Ingot/Iron`). Stone and Ice are not handled in v1.
 
-### 5.4 Ingot Quota Bias
+### 5.4 Ingot Threshold Bias
 
-If a `[CCraft]` Limiter (`L`) entry or a Goose-managed `[Stock]` container with an ingot quota in deficit (`actual < target`) exists, refinery feeding biases toward ores that produce that ingot. Bias is a tiebreaker, not a hard override; if all role-matching refineries are already busy with higher-priority ore (uranium), the bias does not preempt them. See 5.5 for the harder override.
+Per-ingot `min,max` thresholds are configured as `<IngotSubtype> = <min>,<max>` lines in the `[CRefine]` section. Each cycle Crane computes grid-wide ingot totals (cargo + refinery outputs + assembler inventories):
 
-Crane reads `[Stock]` container quotas by parsing their CustomData directly; it does not require any IPC with Goose.
+- **Below `min`** (and ore for that ingot is available): the ore is bumped to the **front** of the feed order. Multiple bumped ores keep their relative base-order ordering.
+- **At/above `max`** (`max > 0`): the ore is **dropped** from feeding this cycle (a cap to avoid overproduction).
+- A threshold of `0` is inert (`min 0` = no bump; `max 0` = no cap). With no thresholds configured, feeding follows the base order with no caps.
 
-### 5.5 Demand Cascade (Closed Loop)
+### 5.5 Demand Cascade (Closed Loop) *(deferred)*
 
-Triggered when an autocraft `Minimum` entry is blocked because:
+*Not implemented in v1.* The PB API exposes no blueprint→ingot recipe, so detecting which ingot a stalled assembler is waiting on would be heuristic; this is deferred. The eventual design is triggered when an autocraft `Minimum` entry is blocked because:
 
 - An ingredient ingot is below its required amount, AND
 - Ore for that ingot exists in a non-`[Stock]` cargo container, AND
@@ -294,11 +295,22 @@ If the LCD is too small, the table truncates and a marker row indicates omission
 |---|---|---|
 | `enableAutocraft` | `true` | Master switch for the autocraft engine |
 | `enableConnectorFederation` | `true` | When `true`, `[Federate]`-tagged connectors on this PB's grid admit the docked remote grid into Crane's scope |
-| `enableRefineryManagement` | `true` | Master switch for refinery feed + cascade |
-| `refineryInputFillPercent` | `50` | Target % of refinery input volume to keep filled |
-| `orePriority` | `Uranium,Platinum,Gold,Silver,Magnesium,Cobalt,Nickel,Iron,Silicon,Stone` | Ore feed order for idle refineries |
+| `enableRefineryBalancing` | `true` | Master switch for refinery balancing (input feed + conveyor takeover) |
+| `refineryTargetFillPercent` | `50` | Target % of refinery input capacity Crane tops each input toward |
 | `autocraftMaxQueueDepth` | `100` | Per-assembler cap on queued units of a single item type (overflow spills to the next round-robin assembler) |
 | `assemblerIngotKeep` | `50` | Per-ingot floor the feeder maintains in each assembler's Input inventory while it has assembly work queued (units). |
+
+Refinery balancing is configured in a separate `[CRefine]` section (auto-populated on first parse):
+
+```ini
+[CRefine]
+order = Platinum,Uranium,Gold,Silver,Magnesium,Cobalt,Silicon,Nickel,Iron
+; Per-ingot thresholds:  <IngotSubtype> = <min>,<max>
+;   below min (and ore available) -> bump that ore to the front
+;   at/above max                  -> stop feeding that ore (cap)
+;   0 means no min bump / no max cap
+; Iron = 5000,50000
+```
 
 ## 8. Dispatcher Integration
 
@@ -313,8 +325,9 @@ Crane runs its own dispatcher (the shared `WorkDispatcher` class, same pattern G
 7. `StepAssemblerPool`: refresh pool snapshot; compare against the capability-cache shadow; clear cache on divergence.
 8. `StepDispatchAndReconcile`: pool split with reservation; capability filter; deficit fanout; per-assembler reconcile (strip + top-up + trim).
 9. `StepFeedAssemblers`: per-assembler material feeder. Drains mode-mismatched items into cargo, tops ingots in Input up to `assemblerIngotKeep` while assembling, stages queued components into Output while disassembling, drains both sides when the queue is empty. See §4.6.
-10. `StepRenderStatus`: render `[CCraft]` status + `[CError]` warning surfaces; passive blueprint learning; persist `[CCraftBlueprints]` on diff.
-11. `StepPersistCatalog`: write the catalog to Storage on diff.
+10. `StepBalanceRefineries`: claim refinery inputs (conveyor off), compute grid ingot/ore totals, build the dynamic feed order (base order + below-min bumps + max-cap drops), and top up each enabled refinery's input toward `refineryTargetFillPercent`. See §5.
+11. `StepRenderStatus`: render `[CCraft]` status + `[CError]` warning surfaces; passive blueprint learning; persist `[CCraftBlueprints]` on diff.
+12. `StepPersistCatalog`: write the catalog to Storage on diff.
 
 All steps respect a `BudgetExceeded()` / `YieldReason` contract; partial work resumes next tick. PB's 50K-instruction limit is the hard ceiling; Crane defaults to probe-then-bulk for inventory work and an early-exit budget check in non-iterator helpers.
 
@@ -347,11 +360,12 @@ All steps respect a `BudgetExceeded()` / `YieldReason` contract; partial work re
 - 3-tier blueprint resolution (cache → curated map → direct probe → NeedsLearn) with passive queue-observation learning
 - `[CCraftBlueprints]` persistence in the `[CCraft]` LCD CustomData (write-on-diff)
 - Per-assembler material feeder (`StepFeedAssemblers`): drains mode-mismatched items, tops up ingots while assembling, stages components while disassembling, drains both sides when idle. Coordinates with Goose's mode-aware sorter via the rule in §4.6, with no explicit ownership signal.
-- INI keys per §7 (autocraft-relevant subset only)
+- Refinery balancing: conveyor takeover + input feeding by configurable ore priority (`[CRefine] order`), per-ingot min/max threshold bias, `[Ignore]` opt-out. See §5.
+- INI keys per §7 (autocraft + refinery balancing)
 
 **Deferred to Crane v2+:**
 
-- Refinery management: input feeding, `[Refine:X]` role tags, ore priority, ingot quota bias, demand cascade
+- Refinery management: per-refinery `[Refine:X]` role tags, the autocraft↔refinery demand cascade
 - Build-list / one-off project queueing (`craft 10 Reactor` argument)
 - Per-category assembler tagging (e.g. `[Craft:Components]` to dedicate specific assemblers to a category)
 - Per-queue-item ETA aggregation across the full queue
