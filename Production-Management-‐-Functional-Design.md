@@ -223,13 +223,17 @@ Refineries are fed and ordered by a configurable priority order (the `order` lin
 
 Ore→ingot mapping is 1:1 by subtype name (`Ore/Iron` → `Ingot/Iron`). Stone has no corresponding single ingot, so the threshold bias (§5.4) never applies to it; it simply holds its configured position in the base order. Ice is not handled.
 
-### 5.4 Ingot Threshold Bias
+### 5.4 Ingot Threshold Bias (Hysteresis)
 
-Per-ingot `min,max` thresholds are configured as `<IngotSubtype> = <min>,<max>` lines in the `[CRefine]` section. Each cycle Crane computes grid-wide ingot totals (cargo + refinery outputs + assembler inventories):
+`min`/`max` thresholds drive a **hysteresis** band that decides when an ore is high priority. Each cycle Crane computes grid-wide ingot totals (cargo + refinery outputs + assembler inventories) and, per ore subtype:
 
-- **Below `min`** (and ore for that ingot is available): the ore is bumped to the **front** of the feed order. Multiple bumped ores keep their relative base-order ordering.
-- **At/above `max`** (`max > 0`): the ore is **dropped** from feeding this cycle (a cap to avoid overproduction).
-- A threshold of `0` is inert (`min 0` = no bump; `max 0` = no cap). With no thresholds configured, feeding follows the base order with no caps.
+- When the ingot **drops below `min`**, the ore becomes **high priority** and is bumped to the **front** of the feed/order (provided ore for it is available). Multiple bumped ores keep their relative base-order ordering.
+- It **stays** high priority through the `min`–`max` band until the ingot **reaches `max`**, at which point it reverts to **normal** priority. It is still fed normally at/above `max` (no hard cap).
+- `min 0` disables the bump; `max 0` means it never reverts (stays high once triggered). The latched state persists across cycles (reset on recompile).
+
+**Defaults:** ingots without an explicit `[CRefine]` line use `refineDefaultIngotMin` (500) and `refineDefaultIngotMax` (1000). Per-ingot `<IngotSubtype> = <min>,<max>` lines override the defaults for that ingot. Example: with the defaults, Iron ingots below 500 push Iron ore to the front until Iron ingots reach 1000.
+
+Stone has no matching ingot, so its "ingot total" is always 0 (below any `min`); since Stone already leads the default order, this has no visible effect.
 
 ### 5.5 Demand Cascade (Closed Loop) *(deferred)*
 
@@ -302,6 +306,8 @@ If the LCD is too small, the table truncates and a marker row indicates omission
 | `enableConnectorFederation` | `true` | When `true`, `[Federate]`-tagged connectors on this PB's grid admit the docked remote grid into Crane's scope |
 | `enableRefineryBalancing` | `true` | Master switch for refinery balancing (input feed + conveyor takeover) |
 | `refineryTargetFillPercent` | `50` | Target % of refinery input capacity Crane tops each input toward |
+| `refineDefaultIngotMin` | `500` | Default low watermark: ingots below this (no explicit `[CRefine]` line) make their ore high priority |
+| `refineDefaultIngotMax` | `1000` | Default high watermark: a high-priority ingot reverts to normal once it reaches this |
 | `autocraftMaxQueueDepth` | `100` | Per-assembler cap on queued units of a single item type (overflow spills to the next round-robin assembler) |
 | `assemblerIngotKeep` | `50` | Per-ingot floor the feeder maintains in each assembler's Input inventory while it has assembly work queued (units). |
 
@@ -311,10 +317,10 @@ Refinery balancing is configured in a separate `[CRefine]` section (auto-populat
 [CRefine]
 order = Stone,Platinum,Uranium,Gold,Silver,Magnesium,Cobalt,Silicon,Nickel,Iron
 ; Per-ingot thresholds:  <IngotSubtype> = <min>,<max>
-;   below min (and ore available) -> bump that ore to the front
-;   at/above max                  -> stop feeding that ore (cap)
-;   0 means no min bump / no max cap
-; Iron = 5000,50000
+;   ingot below min -> ore becomes high priority (bumped to the front)
+;   stays high until ingot reaches max, then reverts to normal (still fed)
+;   omitted ingots use refineDefaultIngotMin/Max (500/1000)
+; Iron = 5000,8000
 ```
 
 ## 8. Dispatcher Integration
