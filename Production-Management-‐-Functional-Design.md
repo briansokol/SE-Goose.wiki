@@ -27,7 +27,7 @@ Crane is purely additive relative to Goose. Goose continues to handle inventory 
 | Assembler cleanup when queue empty | - | Owns (drains both sides) |
 | Block-tag taxonomy (`[Stock]`, `[Locked]`, `[Ignore]`, `[P:NN]`, `[Federate]`, etc.) | Defines | Honors |
 
-Each script has its own programmable block and its own `CustomData` config section (`[Goose]` for Goose, `[Crane]` for Crane). Neither uses a manually configured block group; both auto-discover the blocks they manage by building a scope from `Me.CubeGrid` plus mechanical subgrids and `[Federate]`-tagged docked grids. Most coordination happens implicitly through shared SE inventories and shared on-block tag conventions. The scripts also exchange a few explicit messages over a same-grid IGC bridge (`Shared/Bridge/`): catalog sync and Crane→Goose assembler holds. The bridge is optional — each script degrades gracefully when its peer is absent. Crane does **not** ask Goose for inventory counts; it scans the grid itself (see §4.4).
+Each script has its own programmable block and its own `CustomData` config section (`[Goose]` for Goose, `[Crane]` for Crane). Neither *requires* a manually configured block group; both auto-discover the blocks they manage by building a scope from `Me.CubeGrid` plus mechanical subgrids and `[Federate]`-tagged docked grids. Each also accepts an *optional* `blockGroup` key that narrows its **managed targets** to a named terminal group (for Crane: which assemblers and refineries it drives) without changing what it scans for sources or item totals. Most coordination happens implicitly through shared SE inventories and shared on-block tag conventions. The scripts also exchange a few explicit messages over a same-grid IGC bridge (`Shared/Bridge/`): catalog sync and Crane→Goose assembler holds. The bridge is optional — each script degrades gracefully when its peer is absent. Crane does **not** ask Goose for inventory counts; it scans the grid itself (see §4.4).
 
 ## 2. Similar Functionality (Prior Art)
 
@@ -81,7 +81,7 @@ Crane writes the dictionary only on diff. User edits to existing lines are prese
 
 Crane directly controls every non-`[Ignore]` assembler in its configured group. SE's `CooperativeMode` is **not used**; it only assists with assembly, leaving disassembly serial on a single block, which makes it unsuitable for a system that needs both directions in parallel. Every managed assembler has `CooperativeMode = false` set explicitly so a manually-flipped block doesn't drift back into shared behavior.
 
-Pool membership is recomputed each rescan: the set of all assemblers in Crane's scope, minus those tagged `[Ignore]` or `[Manual]`. Order within the pool is stable across ticks (sorted by block name) so round-robin assignment doesn't churn.
+Pool membership is recomputed each rescan: the set of all assemblers in Crane's scope, minus those tagged `[Ignore]` or `[Manual]`, and (when the optional `blockGroup` key is set) minus any assembler outside that terminal group. Order within the pool is stable across ticks (sorted by block name) so round-robin assignment doesn't churn.
 
 ### 4.4 Quota Engine + Multi-assembler Dispatch
 

@@ -18,7 +18,7 @@ Goose manages every block on the **same construct** as the Programmable Block th
 - It is not a ship controller (cockpit, remote control, helm seat, etc.).
 - Its name does **not** contain `[Ignore]` or `[Locked]`.
 
-There is no block group to configure. If the block is on the same construct and has an inventory, Goose can see it.
+No block group is required: if the block is on the same construct and has an inventory, Goose can see it. You can *optionally* name a block group to restrict where Goose sorts and stocks (see [Limiting managed targets to a block group](#limiting-managed-targets-to-a-block-group) below); that limits **targets**, not what Goose scans.
 
 Subgrids attached via rotors, pistons, and hinges are included by default; Goose walks every mechanical connection from the PB's grid out to leaf grids. Use `[NoSubgrid]` (below) to prune branches you don't want managed.
 
@@ -61,6 +61,25 @@ Use `[NoSubgrid]` on the docked ship's mechanical bases if you want to prune spe
 
 The whole feature can be turned off with the `enableConnectorFederation` INI key (below). When disabled, every `[Federate]` tag is ignored, useful for quick troubleshooting without untagging connectors.
 
+### Limiting managed targets to a block group
+
+By default every in-scope container, refinery, reactor, gas generator, and weapon is a valid place for Goose to put items. Set the `blockGroup` INI key (below) to the name of an in-game terminal group to restrict Goose to **only those blocks as destinations**.
+
+```ini
+[Goose]
+blockGroup=Goose Managed
+```
+
+This is a **destination filter, not a scope filter**. Goose still scans the whole construct for items to move; it just refuses to sort or stock into anything outside the group. In particular:
+
+- **Sorting containers** — only group members are treated as category/`[Stock]` destinations. A container tagged `Ores` that is *not* in the group is treated as an ordinary source: its ores are drained **into** the in-group `Ores` container. So if two containers are tagged `Ores` and only one is in the group, everything ends up in the group one.
+- **Consumers** — only group-member reactors, gas generators, and weapons are stocked. A reactor outside the group is left completely alone: it is neither topped up nor drained.
+- **Sources and totals stay grid-wide** — Goose still reads every inventory on the construct to find items and to compute grid-wide totals; the group only changes where things land.
+
+Tags still apply on top of the group: a group member with `[Ignore]` / `[Locked]` is still excluded, and category/`[Stock]` tags on group members work as usual.
+
+If the named group does not exist (typo, or it was deleted), Goose treats **nothing** as a target and logs a one-shot warning rather than silently sorting the whole grid. Fix the name and run `rescan` (or wait for the next automatic rescan) to recover. Leaving `blockGroup` empty (the default) keeps the wider, group-free behavior. Edit the group membership in-game and run `rescan` to pick up the change.
+
 ## PB CustomData: `[Goose]` section
 
 All script-level configuration lives in a single `[Goose]` section in the PB's CustomData. Goose re-reads this section whenever it changes; you do not need to recompile.
@@ -72,6 +91,8 @@ budgetFraction=0.8
 debugLogging=false
 maxActionLogEntries=48
 maxWarningEntries=32
+
+blockGroup=
 
 reactorUraniumIngotsPer1000L=0
 gasIceFillPercent=0
@@ -92,6 +113,7 @@ enableSameRoleBalancing=false
 | `maxActionLogEntries` | `48` | Most-recent actions kept for the Echo display. |
 | `maxWarningEntries` | `32` | Distinct warnings remembered before old ones roll off. |
 | `enableConnectorFederation` | `true` | Master kill-switch for connector federation. When `false`, all `[Federate]`-tagged connectors are ignored. |
+| `blockGroup` | (empty) | Optional terminal-group name. When set, Goose sorts and stocks **only** into that group's blocks; everything else is scanned as a source but never used as a destination. Empty (default) manages all in-scope blocks. See [Limiting managed targets to a block group](#limiting-managed-targets-to-a-block-group). |
 | `reactorUraniumIngotsPer1000L` | `0` (off) | Uranium ingots per 1000L of each reactor's inventory volume. Suggested `10`. The first 1000L of volume earns one full bucket of `ratio` ingots; each additional 1000L adds another bucket. Negative clamped to 0. See [Consumer Balancing](Goose-Consumer-Balancing). |
 | `gasIceFillPercent` | `0` (off) | See [Consumer Balancing](Goose-Consumer-Balancing). 0–100. |
 | `weaponAmmoFillPercent` | `0` (off) | See [Consumer Balancing](Goose-Consumer-Balancing). 0–100. |

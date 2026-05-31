@@ -250,6 +250,7 @@ Examples that route ingots to a container: `Cargo Ingots`, `Ingots Bin`, `Forwar
   debugLogging=false
   maxActionLogEntries=48
   maxWarningEntries=32
+  blockGroup=                     ; optional terminal-group name; when set, limits managed targets (see below)
   Override.MyObjectBuilder_Component/SteelPlate=Misc
   reactorUraniumIngotsPer1000L=0  ; uranium ingots per 1000L of reactor volume; 0 disables; suggested 10; (floor(volumeL/1000)+1) buckets
   gasIceFillPercent=0             ; 0-100, percent of each gas/irrigation block's inventory volume
@@ -260,7 +261,9 @@ Examples that route ingots to a container: `Cargo Ingots`, `Ingots Bin`, `Forwar
 
   The three balancer keys (`reactorUraniumIngotsPer1000L`, `gasIceFillPercent`, `weaponAmmoFillPercent`) plus `enableSameRoleBalancing` configure the Container Balancing subsystem (§13). All default to disabling state (`0` for the target keys, `false` for same-role balancing) so an existing grid behaves identically until the feature is turned on. Out-of-range `gasIceFillPercent` / `weaponAmmoFillPercent` values are clamped to 0–100 with a one-shot warning (`balancer:bad-percent:<key>`); negative `reactorUraniumIngotsPer1000L` is clamped to 0 with `balancer:bad-ratio:reactorUraniumIngotsPer1000L`. The deprecated `reactorUraniumFillPercent` key is silently ignored after a one-shot deprecation warning (`balancer:deprecated:reactorUraniumFillPercent`).
 
-  **Live-merge:** the script appends any of the four balancer-related keys that are missing from `[Goose]` with their default value and a commented hint, on the first parse after they are absent. Existing keys and user comments are preserved untouched.
+  **Live-merge:** the script appends any of the four balancer-related keys (plus `blockGroup`) that are missing from `[Goose]` with their default value and a commented hint, on the first parse after they are absent. Existing keys and user comments are preserved untouched.
+
+  **`blockGroup` (managed-target filter).** Optional terminal-group name resolved in `RebuildScope` via `GridTerminalSystem.GetBlockGroupWithName` + `GetBlocks` into a `HashSet<long>` of member EntityIds. This is **distinct from scope**: scope (the in-scope grid set, §3.2) still governs *discovery*, so Goose continues to scan every in-scope inventory for items and grid-wide totals. The group narrows only the set of **managed destinations/targets**, decided by the pure helper `ScopeBuilder.IsManagedTarget(groupModeActive, groupBlockIds, entityId)` (`!groupModeActive || groupBlockIds.Contains(entityId)`), wrapped per-script as `IsInGroup(block)`. Effects: in `StepCategorizeContainers` only group members receive category/`[Stock]` destination roles (out-of-group tagged containers fall back to plain sources and are drained into in-group targets); in the consumer balancer only group-member reactors/gas/weapons are stocked, and out-of-group consumers are excluded as balance sources so they are never drained. Empty (default) ⇒ all in-scope blocks are eligible targets. A configured name that does not resolve admits **no** targets and fires a one-shot warning (`scope:group-missing:<name>`), never silently widening to the whole grid. Membership edits are picked up by the interval rescan or the `rescan`/`reset-scope` commands; the scope drift hash does not track group membership. Crane carries the same key with the same semantics, limiting its managed assemblers and refineries (not cargo sources, item totals, or `[CCraft]`/`[CError]` LCDs).
 
 - **Stock container CustomData**: per-item quotas. Keys are item SubtypeId; values use a single-letter suffix (case-insensitive) to choose the mode:
   ```
