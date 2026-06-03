@@ -123,7 +123,7 @@ Block lists are cached between rescans. A rescan is triggered by:
 
 Every access to a cached block validates `block != null && !block.Closed && block.IsSameConstructAs(Me)` before use; stale entries are dropped in place. This tolerates destroyed or detached blocks without waiting for the next scheduled rescan.
 
-The scope set (the grid IDs the script considers in-scope, distinct from the block list) is recomputed by dispatcher step 0 (`RebuildScope`). A cheap FNV-1a hash over mechanical attach state, connector dock state, and the `[NoSubgrid]` / `[Federate]` tags runs every tick; when it differs from the stored hash, a full rebuild is triggered. The interval rescan (`rescanIntervalTicks`, default 600) is the safety net for things the hash misses: modded blocks not enumerated through the cached raw lists, and new blocks built between rebuilds.
+The scope set (the grid IDs the script considers in-scope, distinct from the block list) is recomputed by dispatcher step 0 (`RebuildScope`). A cheap FNV-1a hash over mechanical attach state, connector dock state, and the scope-affecting tags (`[NoSubgrid]`, plus each connector's local and remote `[Federate]` tag and parsed priority) runs every tick; when it differs from the stored hash, a full rebuild is triggered. A change in the multi-Goose arbitration decision (see [§3.5](#35-multi-goose-coordination)) also forces a rebuild even without physical drift, so a peer Goose starting or stopping while docked is picked up. The interval rescan (`rescanIntervalTicks`, default 600) is the safety net for things the hash misses: modded blocks not enumerated through the cached raw lists, and new blocks built between rebuilds.
 
 ### 3.3 Config loading
 
@@ -143,6 +143,24 @@ oreyield.<OreTypeId>.<IngotTypeId> = <ratio>
 ```
 
 Learned data is rebuilt over time from observation. Loss of `Storage` (server restart corruption, etc.) is not fatal; the script re-learns.
+
+### 3.5 Multi-Goose coordination
+
+Two situations require Goose instances to be aware of each other: an accidental second Goose on the same construct, and two grids (each running Goose) docking together. Both are resolved over a dedicated IGC presence beacon, separate from the Goose ↔ Crane bridge channel.
+
+**Beacon (`GooseBeacon`, `Shared/Federation/`).** Each instance broadcasts a periodic *announce* carrying its PB EntityId, a **construct signature**, and its construct grid set. The transport (`IgcFederationTransport`) broadcasts at `TransmissionDistance.ConnectedConstructs` so a docked grid is reachable; the same construct signature is what distinguishes a same-grid twin from a docked peer. The beacon maintains a peer table with stale eviction (drops a peer after `PeerStaleMultiplier` missed announces) and is driven every main tick — *including while the instance is halted* — so duplicate/standby states recover once peers leave. The protocol logic is pure and unit-tested against a fake transport.
+
+**Construct signature.** `ScopeBuilder.ComputeConstructSignature` is an order-independent FNV-1a hash over the **mechanically-reachable** grid set only (connector federation excluded). Two PBs on the same physical construct produce identical signatures; a station and a docked ship never collide. Federation membership is deliberately excluded so two mutually-federated grids do not hash alike and falsely trip duplicate detection.
+
+**Arbitration (`ScopeArbitration.Decide`, pure).** Given the local connector edges, construct signature, PB EntityId, and the live peer table, it returns three things:
+
+- `DuplicateScope` — a peer reports the identical construct signature with a different PB EntityId. Both instances halt (`HaltReason.DuplicateScope`).
+- `StandDown` — a directly `[Federate]`-linked peer Goose strictly outranks this instance on any link (`HaltReason.DeferredFederation`).
+- `ApprovedFederateGrids` — the remote grids this instance may federate this tick.
+
+Per connector link (local connector that is connected and `[Federate]`-tagged): the remote connector must also be `[Federate]`-tagged (**mutual consent**) or the link is skipped. If no peer Goose covers the remote grid, it federates (dumb-ship case). If a peer Goose does cover it, priorities are compared (lower wins; bare `[Federate]` = `0`): a strictly-higher peer makes this instance stand down, equal priorities federate nothing, and a strictly-lower peer is added to `ApprovedFederateGrids`. The rule is pairwise — standing down to any one outranking neighbor clears all approvals.
+
+**Wiring.** `FederationTick` (in `Program.Federation.cs`) runs before the work gate in `Main`, enumerates a private copy of the scope edges, drives the beacon, runs arbitration, and stores the halt reason and approved-grid set. `RebuildScope` then feeds `ApprovedFederateGrids` into the arbitration-aware `BuildScope` overload instead of re-deriving federation from tags. While halted, the four inventory-mutating pipeline steps (6–9) are skipped and the Goose ↔ Crane bridge is suspended, but discovery and status rendering keep running so the `** HALT **` / `** STANDBY **` banner shows on Echo and `[GError]` screens. Master switch: `[Goose].enableMultiGooseArbitration` (default `true`); when off, Goose falls back to the legacy single-side federation path and never halts.
 
 ---
 
@@ -229,7 +247,7 @@ Examples that route ingots to a container: `Cargo Ingots`, `Ingots Bin`, `Forwar
 - `[P:NN]`: priority in the container name. Lower number = higher priority. `[P:01]` is highest, `[P:99]` lowest. No tag = default priority 100.
 - `[Ignore]` and `[Locked]`: script does not access the block at all (rescan filter excludes it). Functionally identical in v1; `[Locked]` is the spelling players tend to use for blocks they have manually locked.
 - `[NoSubgrid]` (rotor / piston / hinge **base** only): excludes the base's top grid from the scope BFS, which transitively excludes every grid mechanically downstream. The base block itself is still managed (it's on the PB's grid or another in-scope grid); only the cascade past it is pruned. Read by `RebuildScope` from `CustomName`; honored by `BuildScope` as a `continue` before enqueueing the top grid.
-- `[Federate]` (connector on the **PB grid** only): admits the remote (`OtherConnector.CubeGrid`) of a currently-locked connector into the scope set. Single-side opt-in: only the PB-grid side's tag is consulted. Non-transitive through further connectors; `BuildScope` only walks `ConnectorEdge` entries whose `OwnerGridId == rootGridId`, so a docked ship's own `[Federate]` connectors are ignored. Mechanical edges on the docked ship are followed normally, so its rotor / piston / hinge subgrids are still managed. Master kill-switch: `[Goose].enableConnectorFederation` (default `true`).
+- `[Federate]` / `[Federate P:n]` (connector): admits the remote (`OtherConnector.CubeGrid`) of a currently-locked connector into the scope set when **both** the local and remote connectors are `[Federate]`-tagged (mutual consent; a single-side tag does nothing). `P:n` parses a federation priority (lower wins; bare `[Federate]` = `0`) used by the multi-Goose arbitration in [§3.5](#35-multi-goose-coordination) to decide which of two Geese manages the shared scope. Non-transitive through further connectors; a docked grid's own `[Federate]` connectors are ignored. Mechanical edges on the docked grid are followed normally, so its rotor / piston / hinge subgrids are still managed. Master kill-switches: `[Goose].enableConnectorFederation` (default `true`) for federation overall, and `[Goose].enableMultiGooseArbitration` (default `true`) for the mutual-consent + priority negotiation; with arbitration off, Goose reverts to legacy single-side opt-in.
 - `[NoBalance]`: opts the block out of the balancer (§13) only. The sorter still iterates it as a normal generic container. Use `[Ignore]` if you want the script to leave the block alone entirely.
 - `[Balance=N]` (consumer blocks only): per-block override of the class target with a unit count, e.g. `Big Reactor [Balance=200]` fills exactly 200 Uranium ingots regardless of `reactorUraniumIngotsPer1000L`. Works on reactors, gas / irrigation blocks (Ice units), and weapons (total magazine count). Tagged blocks bypass the class enable check, so a `[Balance=N]`-tagged block runs even when its class target is 0.
 - `[Type/Subtype:Value]` (stock containers only): inline per-item quota override, e.g. `[Ingot/Iron:100M]`. Mirrors CustomData quota grammar; takes precedence over CustomData on conflict. See §6.2.

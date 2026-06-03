@@ -47,19 +47,49 @@ Reach for `[NoSubgrid]` when you have a drill arm, parking rotor, or detachable 
 
 ### Federating docked ships
 
-By default Goose only manages your own ship. To extend management onto a docked ship, add `[Federate]` to a connector **on the PB grid**. Whatever ship locks to that connector is admitted into scope; when it undocks, it falls back out automatically on the next rescan.
+By default Goose only manages its own construct. To extend management onto a docked ship, tag a connector `[Federate]`. Whatever locks to that connector is admitted into scope; when it undocks, it falls back out automatically on the next rescan.
 
 ```
 Docking Connector A [Federate]
 ```
 
-Federation is **single-side opt-in**: only your `[Federate]` tag matters. The remote ship cannot opt itself in, and you cannot accidentally pull it in by docking to *its* connector. Tag a connector you control.
+Federation requires **mutual consent**: both the connector you control **and** the connector it locks to must carry a `[Federate]` tag. A single-side tag does nothing. This stops a ship from absconding with a station's goods just by docking, and stops a station from reaching into a ship that never opted in. Tag the connectors on both sides you want to federate.
 
-Federation is **non-transitive through further connectors**: once Goose admits a docked ship, that ship's own `[Federate]` connectors are ignored, so a third ship docking onto the docked ship is *not* pulled in. Mechanical edges on the docked ship (rotors, pistons, hinges) *are* followed normally; turret subgrids, piston-mounted cargo, and so on are all managed.
+A docked grid that is **not** running Goose (a dumb cargo ship) federates as soon as both connectors are tagged, exactly as above.
 
-Use `[NoSubgrid]` on the docked ship's mechanical bases if you want to prune specific subtrees there as well.
+Federation is **non-transitive through further connectors**: once Goose admits a docked grid, that grid's own `[Federate]` connectors are ignored, so a third ship docking onto the docked ship is *not* pulled in. Mechanical edges on the docked grid (rotors, pistons, hinges) *are* followed normally; turret subgrids, piston-mounted cargo, and so on are all managed.
+
+Use `[NoSubgrid]` on the docked grid's mechanical bases if you want to prune specific subtrees there as well.
 
 The whole feature can be turned off with the `enableConnectorFederation` INI key (below). When disabled, every `[Federate]` tag is ignored, useful for quick troubleshooting without untagging connectors.
+
+#### When both grids run Goose: priority
+
+If the grid you dock to is **also** running Goose, the two instances negotiate over IGC so they never fight over the shared scope. Each `[Federate]` connector carries a **priority**; lower number wins. A bare `[Federate]` is priority `0` (the highest).
+
+```
+Docking Connector A [Federate]        ; priority 0 (highest)
+Docking Connector A [Federate P:1]    ; priority 1 (defers to a P:0 peer)
+```
+
+Across a docked, mutually-tagged connector pair:
+
+- **Different priorities** — the higher-priority Goose (lower number) takes over the shared scope and manages both grids. The lower-priority Goose enters **standby**: it stops moving items and shuts down its own Goose-Crane bridge until the connectors disconnect, then resumes automatically.
+- **Equal priorities** (including two bare `[Federate]` tags, both `P:0`) — neither side federates. Both Geese keep running and each manages only its own grid; nothing reaches across the connector.
+
+To let a docked ship's Goose take over a station (or vice-versa), lower the priority of the connector on the grid that should defer, for example tag the station's docking connector `[Federate P:1]` so a visiting ship tagged `[Federate]` (P:0) wins.
+
+The whole negotiation can be turned off with `enableMultiGooseArbitration` (below).
+
+### Running more than one Goose on a grid
+
+Two Goose programmable blocks on the **same** physical construct (subgrids included) is almost always a mistake, they would fight over the same inventories. When `enableMultiGooseArbitration` is on (the default), the two instances detect each other over IGC and **both halt**, showing an error on the Echo and on any `[GError]` screens:
+
+```
+** HALT: another Goose runs on this exact grid. Disable one of them. **
+```
+
+Remove, disable, or recompile away one of the PBs and the survivor resumes on its own, no recompile needed.
 
 ### Limiting managed targets to a block group
 
@@ -113,6 +143,9 @@ enableSameRoleBalancing=false
 | `maxActionLogEntries` | `48` | Most-recent actions kept for the Echo display. |
 | `maxWarningEntries` | `32` | Distinct warnings remembered before old ones roll off. |
 | `enableConnectorFederation` | `true` | Master kill-switch for connector federation. When `false`, all `[Federate]`-tagged connectors are ignored. |
+| `enableMultiGooseArbitration` | `true` | Master switch for multi-Goose coordination: same-grid duplicate detection and the priority negotiation between two Geese across a docked connector. When `false`, the IGC beacon goes silent and Goose neither halts on a same-grid twin nor defers to a docked peer. |
+| `federationChannelTag` | `se.goose.fed.v1` | IGC broadcast tag for the Goose-to-Goose presence beacon. Every Goose that should coordinate must share this value. Change it only if you want to isolate independent fleets. |
+| `federationHeartbeatTicks` | `6` | Presence-announce cadence in main-loop ticks (`Update100`, so ~10s at the default). Minimum 6. |
 | `blockGroup` | (empty) | Optional terminal-group name. When set, Goose sorts and stocks **only** into that group's blocks; everything else is scanned as a source but never used as a destination. Empty (default) manages all in-scope blocks. See [Limiting managed targets to a block group](#limiting-managed-targets-to-a-block-group). |
 | `reactorUraniumIngotsPer1000L` | `0` (off) | Uranium ingots per 1000L of each reactor's inventory volume. Suggested `10`. The first 1000L of volume earns one full bucket of `ratio` ingots; each additional 1000L adds another bucket. Negative clamped to 0. See [Consumer Balancing](Goose-Consumer-Balancing). |
 | `gasIceFillPercent` | `0` (off) | See [Consumer Balancing](Goose-Consumer-Balancing). 0–100. |

@@ -106,11 +106,11 @@ The full warning text is written to the action log; only the **key** is shown on
 
 If the script doesn't seem to be doing what you expect:
 
-1. **Is it paused?** The status line will read `[PAUSED]`. Run `resume`.
+1. **Is it paused or halted?** The status line reads `[PAUSED]` after a `pause` command (run `resume`). A banner reading `** HALT: another Goose runs on this exact grid... **` means a second Goose is on the same construct, disable one. A `** STANDBY: deferring to a higher-priority docked Goose **` banner means a docked, higher-priority Goose has taken over; this is normal and clears on undock. See [Federating docked ships](Goose-Setup-and-Configuration#federating-docked-ships).
 2. **Is the block on the same construct?** Goose ignores other constructs.
 3. **Is the block tagged `[Ignore]` or `[Locked]`?** Both opt it out of management.
 4. **Is the block on a subgrid past a `[NoSubgrid]`-tagged base?** A rotor / piston / hinge base tagged `[NoSubgrid]` excludes its top grid and every grid downstream of it; check every mechanical base between the PB and the missing block.
-5. **Is the block on a docked ship?** Docked ships are out of scope unless a connector on the PB grid is tagged `[Federate]` and actively locked to that ship. Federation does not chain; a ship docked to a federated ship is *not* admitted. Check `enableConnectorFederation` in CustomData isn't `false`.
+5. **Is the block on a docked ship?** Docked grids are out of scope unless **both** connectors are tagged `[Federate]` and actively locked (mutual consent, single-side tags do nothing). If the docked grid also runs Goose, check the priorities: equal priorities never federate, and the lower-priority side defers to the higher one. Federation does not chain; a ship docked to a federated ship is *not* admitted. Check `enableConnectorFederation` and `enableMultiGooseArbitration` in CustomData aren't `false`.
 6. **Did you rename a block, or just re-tag a connector?** Run `rescan` to pick up name changes immediately. If scope still looks wrong after a rescan (e.g. an undocked ship is lingering), run `reset-scope` to force a full rebuild.
 7. **Are quotas not parsing?** Check Warnings on the Echo and look for `nametag:parse:` or shape errors.
 8. **Is the balancer not filling a reactor / weapon / gas?** Make sure the right `*FillPercent` is non-zero and the block isn't `[NoBalance]`.
