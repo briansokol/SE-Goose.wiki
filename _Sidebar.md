@@ -5,6 +5,7 @@
 - [Stock Containers](Goose-Stock-Containers)
 - [Name-Tag Quota Overrides](Goose-Name-Tag-Quota-Overrides)
 - [Consumer Balancing](Goose-Consumer-Balancing)
+- [Refinery Feeding](Goose-Refinery-Feeding)
 - [Status and Debugging](Goose-Status-and-Debugging)
 
 ## Crane User Guide

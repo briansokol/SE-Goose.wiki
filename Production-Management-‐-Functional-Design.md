@@ -9,6 +9,8 @@
 
 Crane is purely additive relative to Goose. Goose continues to handle inventory sorting, stock quotas, balancers, federation, scope, and same-role tier balancing. Crane does **not** sort, does **not** manage stock containers, and does **not** drain refinery outputs; those remain Goose's responsibility. Crane only writes to assembler queues and refinery inputs/queues.
 
+> **Refinery feeding overlap.** Goose ships its own basic refinery feeder (per-refinery ore priority list; see [Refinery Feeding](Goose-Refinery-Feeding)) for users who run Goose without Crane. The two never fight: Goose detects Crane over the Goose-Crane bridge and **disables its refinery feeder entirely** whenever a Crane peer is linked, leaving refinery input feeding to Crane. So in any grid running both scripts, Crane owns refinery input as described below; Goose's feeder is dormant.
+
 ### 1.1 Two-script Coexistence
 
 | Concern | Goose | Crane |
@@ -18,7 +20,7 @@ Crane is purely additive relative to Goose. Goose continues to handle inventory 
 | Same-role tier balancing | Owns | - |
 | Reactor / gas / weapon fill | Owns | - |
 | Refinery **output** drain | Owns (via sorter) | - |
-| Refinery **input** feed & queue | - | Owns |
+| Refinery **input** feed & queue | Fallback only (disabled when Crane is linked) | Owns |
 | Assembler queues & mode | - | Owns |
 | Assembler **Output** drain (Assembly mode) | Owns (via sorter, mode-aware) | - |
 | Assembler **Input** drain (Disassembly mode) | Owns (via sorter, mode-aware) | - |

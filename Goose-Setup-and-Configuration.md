@@ -129,6 +129,9 @@ gasIceFillPercent=0
 weaponAmmoFillPercent=0
 enableSameRoleBalancing=false
 
+enableRefineryManagement=true
+refineryInputFillPercent=50
+
 ; Routing overrides: force a specific TypeId into a specific category.
 ; Override.MyObjectBuilder_Datapad=Misc
 ```
@@ -151,9 +154,11 @@ enableSameRoleBalancing=false
 | `gasIceFillPercent` | `0` (off) | See [Consumer Balancing](Goose-Consumer-Balancing). 0–100. |
 | `weaponAmmoFillPercent` | `0` (off) | See [Consumer Balancing](Goose-Consumer-Balancing). 0–100. |
 | `enableSameRoleBalancing` | `false` | When `true`, redistributes items across non-Stock containers sharing a category tag so each `[P:NN]` priority tier holds an equal share per item type. Higher-priority tiers fill first; overflow lands in lower tiers. See [§13.11](Technical-Architecture-Design#1311-same-role-container-balancing-step-8). |
+| `enableRefineryManagement` | `true` | Master switch for Goose refinery feeding. Auto-disabled whenever Crane is detected over the bridge (Crane owns refineries). Per-refinery opt-in is via uncommenting ores in each refinery's CustomData. See [Refinery Feeding](Goose-Refinery-Feeding). |
+| `refineryInputFillPercent` | `50` | Percent (0–100) of each managed refinery's input to keep filled with priority ore; `0` disables feeding. See [Refinery Feeding](Goose-Refinery-Feeding). |
 | `Override.<TypeId>` | (none) | Force a specific item TypeId into a specific category. Value must be one of the category names listed in [Sorting and Categories](Goose-Sorting-and-Categories). |
 
-Out-of-range fill percents (`gasIceFillPercent`, `weaponAmmoFillPercent`) are clamped to `0..100` and a warning is logged once. Negative `reactorUraniumIngotsPer1000L` values are clamped to `0` with a one-shot warning. The deprecated `reactorUraniumFillPercent` key fires a one-shot deprecation warning and is otherwise ignored.
+Out-of-range fill percents (`gasIceFillPercent`, `weaponAmmoFillPercent`, `refineryInputFillPercent`) are clamped to `0..100` and a warning is logged once. Negative `reactorUraniumIngotsPer1000L` values are clamped to `0` with a one-shot warning. The deprecated `reactorUraniumFillPercent` key fires a one-shot deprecation warning and is otherwise ignored.
 
 ### Routing overrides
 
