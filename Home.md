@@ -2,7 +2,7 @@
 
 Goose and Crane are a pair of Space Engineers Programmable Block scripts that automate inventory management and production. **Goose** sorts items between containers and tops up reactors, gas generators, and weapons. **Crane** is a companion script that drives assembler queues to user-defined quotas. Each script runs on its own PB and they can be used independently or together.
 
-The most stable version of Goose is published to the Steam Workshop; that is the recommended download for most players. Pre-release builds of both Goose and Crane are on the GitHub [Releases](https://github.com/briansokol/SE-Goose/releases) page if you want cutting-edge versions.
+The most stable version of Goose is published to the [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3749439973); that is the recommended download for most players. Pre-release builds of both Goose and Crane are on the GitHub [Releases](https://github.com/briansokol/SE-Goose/releases) page if you want cutting-edge versions.
 
 ## GOOSE
 
