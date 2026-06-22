@@ -5,7 +5,7 @@ A **stock container** is one that Goose treats as the authoritative supply for s
 Mark a container as stock by adding `[Stock]` anywhere in its name:
 
 ```
-Main Stock [Stock] [Components] [P:10]
+Main Stock [Stock] [P:10]
 ```
 
 Stock containers are sorted by priority just like regular routing buckets: lower `[P:N]` wins.
@@ -78,6 +78,6 @@ You can have many stock containers, each with its own quota set, even for the sa
 A common pattern is a small "ready use" stock at low priority and a deeper "reserve" stock at higher priority:
 
 ```
-Welder Crate    [Stock] [Tools]      [P:10]   ; Goose fills this first
-Tool Reserve    [Stock] [Tools]      [P:50]   ; only fills once the crate is full
+Welder Crate [Stock] [P:10]   ; Goose fills this first
+Tool Reserve [Stock] [P:50]   ; only fills once the crate is full
 ```
