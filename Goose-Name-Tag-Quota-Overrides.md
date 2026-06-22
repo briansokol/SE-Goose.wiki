@@ -24,7 +24,7 @@ The container must still carry the `[Stock]` tag; name-tag overrides only apply 
 ## Example
 
 ```
-Welder Crate [Stock] [Tools] [Component/SteelPlate:200] [Ingot/Iron:500M]
+Welder Crate [Stock] [Component/SteelPlate:200] [Ingot/Iron:500M]
 ```
 
 This container is a stock-tagged tool route that also keeps exactly 200 steel plates and at least 500 iron ingots.
