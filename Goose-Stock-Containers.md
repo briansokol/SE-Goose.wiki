@@ -12,36 +12,24 @@ Stock containers are sorted by priority just like regular routing buckets: lower
 
 ## Setting quotas
 
-Open the stock container's CustomData. Goose maintains a `[Goose]` section there with a header explaining the syntax and a list of items it has seen on the grid. **Uncomment a line to manage that item.**
+Open the stock container's CustomData. Goose maintains a `[Goose]` section there with a header explaining the syntax and a line for every item it has seen on the grid. Every item starts **unmanaged**, marked with the value `x`. **Replace the `x` with a number to manage that item.**
 
 A typical fresh stock container looks like this after Goose has done one rescan:
 
 ```ini
 [Goose]
-;Stock container quotas.
-;Uncomment a line to enable management of an item (remove the ; at the start of the line)
-;Format: <Type>/<Subtype>=<value>
-;Suffixes:
-;  M=minimum (pull-only)
-;  L=limiter (push-only)
-;  no suffix=exact (pull/push)
-;  All=uncapped pull
-
-;Examples:
-;  Component/SteelPlate=100
-;  Ingot/Iron=500M
-;  Ore/Stone=1000L
-;  Component/Construction=All
+;Stock quotas. Replace x with a number to manage an item; leave x to ignore it.
+;Format: <Type>/<Subtype>=<value>[suffix]. M=min/pull-only, L=limit/push-only, none=exact, All=uncapped pull. E.g. Ingot/Iron=500M
 
 ; --- Manage Items Below ---
-; Component/BulletproofGlass=0
-; Component/Construction=0
-; Component/InteriorPlate=0
-; Component/SteelPlate=0
-; Ingot/Iron=0
+Component/BulletproofGlass=x
+Component/Construction=x
+Component/InteriorPlate=x
+Component/SteelPlate=x
+Ingot/Iron=x
 ```
 
-Remove the leading `;` from a line and set a value to start managing that item.
+Replace the `x` with a value to start managing that item, e.g. `Component/SteelPlate=100`. Leave (or restore) `x` to stop managing it.
 
 ### Quota modes
 
@@ -67,9 +55,9 @@ MyObjectBuilder_Component/SteelPlate=100   ; same thing
 
 ## Catalog and hints
 
-Goose remembers every item type it has ever seen on the grid (across save/load) and seeds it as a commented hint line in every stock container's `[Goose]` section. The list grows over time; bring a new ore type onto the grid once and it will appear as `; Ore/<NewSubtype>=0` in every stock container the next rescan.
+Goose remembers every item type it has ever seen on the grid (across save/load) and seeds it as an unmanaged `<Type>/<Subtype>=x` line in every stock container's `[Goose]` section. The list grows over time; bring a new ore type onto the grid once and it will appear as `Ore/<NewSubtype>=x` in every stock container the next rescan.
 
-Goose preserves any line you have made active. The hint list is rebuilt and re-sorted alphabetically on each catalog version change, but active lines (no leading `;`) are merged back in unchanged.
+Goose preserves any line you have edited. The list is rebuilt and re-sorted alphabetically on each catalog version change, but lines you have set to a value are merged back in unchanged. Legacy commented (`;`) lines from older Goose versions are ignored; you can delete them.
 
 ## Multiple stock containers
 
