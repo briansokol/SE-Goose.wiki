@@ -12,7 +12,7 @@ Inventory management: sorts loose items between cargo containers by category, ke
 
 [**Goose User Guide →**](Goose-Setup-and-Configuration)
 
-## CRANE
+## CRANE (Future Release)
 
 CRANE Refines & Autocrafts Nearly Everything
 
