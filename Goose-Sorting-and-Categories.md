@@ -10,12 +10,11 @@ Goose sorts loose items by **category**. Each category has a tag; tag a containe
 | `Ores` | Raw ores (`MyObjectBuilder_Ore`). |
 | `Components` | Construction components (steel plates, motors, etc.). |
 | `Prototech` | Prototech components and the prototech subtype family. |
-| `Tools` | Welders, grinders, drills, oxygen/gas bottles. |
+| `Tools` | Welders, grinders, drills. |
+| `Bottles` | Oxygen and hydrogen bottles. |
 | `Weapons` | Hand weapons: pistols, rifles, launchers, fire-arms, goggles. |
 | `Ammo` | Ammo magazines. |
-| `Consumables` | Edible items that aren't ingredients or meals. |
-| `Ingredients` | Cooking ingredients (consumable subtype "Ingredient*"). |
-| `Meals` | Cooked meals (consumable subtype "Meal*"). |
+| `Consumables` | All food and drink: meal packs, raw and cooked meat, produce, algae, grain, medkits, powerkits. |
 | `Seeds` | Plantable seeds (`MyObjectBuilder_SeedItem`). |
 | `Misc` | Datapads and anything Goose doesn't recognize. |
 
@@ -63,10 +62,20 @@ When an item arrives in some non-stock inventory, Goose looks at its TypeId / Su
 - `MyObjectBuilder_AmmoMagazine` → **Ammo**
 - `MyObjectBuilder_Component`: prototech subtypes → **Prototech**, else **Components**
 - `MyObjectBuilder_PhysicalGunObject`: welder/grinder/drill subtypes → **Tools**, weapon-shaped subtypes → **Weapons**
-- `MyObjectBuilder_OxygenContainerObject`, `MyObjectBuilder_GasContainerObject` → **Tools**
-- `MyObjectBuilder_ConsumableItem`: ingredient subtype → **Ingredients**, meal subtype → **Meals**, otherwise **Consumables**
+- `MyObjectBuilder_OxygenContainerObject`, `MyObjectBuilder_GasContainerObject` → **Bottles**
+- `MyObjectBuilder_ConsumableItem` → **Consumables**
+- `MyObjectBuilder_PhysicalObject`: `Algae` and `Grain` → **Consumables**, else **Misc**
 - `MyObjectBuilder_SeedItem` → **Seeds**
 - Anything else → **Misc**
+
+Food is a single bucket. Meal packs, raw and cooked meats, fruit, vegetables, and mushrooms are all `MyObjectBuilder_ConsumableItem`; algae and grain aren't edible on their own so the game types them as `MyObjectBuilder_PhysicalObject`, and Goose routes them to **Consumables** anyway.
+
+### Upgrading from 0.32
+
+Two categories were removed and one was added:
+
+- `[Ingredients]` and `[Meals]` are gone. Retag those containers `[Consumables]`; until you do, Goose won't route anything into them.
+- Bottles moved out of `[Tools]` into the new `[Bottles]`. Tag a container `[Bottles]`, or `[Tools] [Bottles]` to keep bottles and hand tools together as before.
 
 If Goose puts an item in the wrong place, override it in the PB CustomData:
 

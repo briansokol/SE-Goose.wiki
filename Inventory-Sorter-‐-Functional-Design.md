@@ -17,15 +17,13 @@ This document details out a wishlist of features for a Space Engineers Inventory
     - `Components` (all non Prototech Components)
         - `Component-<item>` (sorting for that item only)
     - `Prototech` 
-    - `Tools` (All Tools and bottles)
-        - `Bottles` (Bottles only)
+    - `Tools` (welders, grinders, drills)
+    - `Bottles` (oxygen and hydrogen bottles)
     - `Weapons`
     - `Ammo` (All Ammo)
         - `Ammo-Mag` (handheld weapon Ammo minus Rockets)
         - `Ammo-Stat` (Ammo for grid based static and turret weapons)
-    - `Consumables` (all consumables that are not ingredients or meals)
-    - `Ingredients` (all cooking ingredients including raw AND cooked meats)
-    - `Meals` (all producted meal packets)
+    - `Consumables` (all food and drink: meal packs, raw AND cooked meats, produce, algae, grain, medkits)
     - `Misc` (includes plushies, datapads and Credits)
 - **Use of Block ==Custom Data== to define sorting, as well as tagging the container names**
 - **Ability to string sorting and priorities**
